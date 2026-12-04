@@ -21,6 +21,23 @@ interface AudioDeviceInfo {
   max_sample_rate_hz: number | null;
 }
 
+interface EqBand {
+  enabled: boolean;
+  kind: "low_shelf" | "peaking" | "high_shelf";
+  freq_hz: number;
+  gain_db: number;
+  q: number;
+}
+
+interface DspConfig {
+  enabled: boolean;
+  preamp_db: number;
+  eq_enabled: boolean;
+  eq_bands: EqBand[];
+  limiter_enabled: boolean;
+  limiter_ceiling_db: number;
+}
+
 interface SignalPath {
   source_sample_rate_hz: number;
   source_bits_per_sample: number | null;
@@ -30,7 +47,11 @@ interface SignalPath {
   output_channels: number;
   bit_perfect: boolean;
   resampling: boolean;
+  dsp_active: boolean;
   underruns: number;
+  peak_left_db: number;
+  peak_right_db: number;
+  stages: string[];
 }
 
 interface PlayerStatus {
@@ -45,6 +66,7 @@ interface PlayerStatus {
   output_device: string | null;
   preferred_device: string | null;
   signal_path: SignalPath | null;
+  dsp: DspConfig;
 }
 
 interface LibraryResponse {
@@ -73,6 +95,14 @@ function nextRepeat(current: RepeatMode): RepeatMode {
   if (current === "off") return "all";
   if (current === "all") return "one";
   return "off";
+}
+
+function dbToPercent(db: number): number {
+  return Math.min(100, Math.max(0, ((db + 60) / 60) * 100));
+}
+
+function formatFreq(hz: number): string {
+  return hz >= 1000 ? `${(hz / 1000).toFixed(hz % 1000 === 0 ? 0 : 1)}k` : `${hz}`;
 }
 
 export function App() {
@@ -190,6 +220,27 @@ export function App() {
   const position = status?.position_secs ?? 0;
   const progressPct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
   const sp = status?.signal_path;
+  const dsp = status?.dsp;
+
+  function updateDsp(next: DspConfig) {
+    setStatus((prev) => (prev ? { ...prev, dsp: next } : prev));
+    void postApi("/api/dsp", next as unknown as Record<string, unknown>);
+  }
+
+  function updateEqGain(idx: number, gainDb: number) {
+    if (!dsp) return;
+    const bands = dsp.eq_bands.map((b, i) => (i === idx ? { ...b, gain_db: gainDb } : b));
+    updateDsp({ ...dsp, eq_bands: bands });
+  }
+
+  function resetEqFlat() {
+    if (!dsp) return;
+    updateDsp({
+      ...dsp,
+      preamp_db: 0,
+      eq_bands: dsp.eq_bands.map((b) => ({ ...b, gain_db: 0 })),
+    });
+  }
 
   return (
     <main className="shell">
@@ -313,7 +364,112 @@ export function App() {
         </div>
 
         {error && <p className="error">{error}</p>}
+
+        {sp && (
+          <div className="signal-chain">
+            <div className="meter-grid">
+              <div className="meter-row">
+                <span>L</span>
+                <div className="meter-track">
+                  <div className="meter-fill" style={{ width: `${dbToPercent(sp.peak_left_db)}%` }} />
+                </div>
+                <span className="meter-val">{sp.peak_left_db.toFixed(1)} dB</span>
+              </div>
+              <div className="meter-row">
+                <span>R</span>
+                <div className="meter-track">
+                  <div className="meter-fill" style={{ width: `${dbToPercent(sp.peak_right_db)}%` }} />
+                </div>
+                <span className="meter-val">{sp.peak_right_db.toFixed(1)} dB</span>
+              </div>
+            </div>
+            <div className="stage-list">
+              {sp.stages.map((stage, i) => (
+                <span key={`${stage}-${i}`} className="stage-chip">
+                  {i > 0 ? "→ " : ""}
+                  {stage}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
+
+      {dsp && (
+        <section className="card">
+          <div className="library-header">
+            <div>
+              <span className="label">DSP SIGNAL CHAIN</span>
+              <p className="specs">
+                {dsp.enabled
+                  ? "64-bit Preamp → Parametric EQ → Brickwall Limiter"
+                  : "Bypassed — pure bit-perfect path"}
+              </p>
+            </div>
+            <div className="dsp-actions">
+              <button className="btn-small" onClick={resetEqFlat}>
+                Flat
+              </button>
+              <button
+                className={`btn-small ${dsp.enabled ? "btn-active" : ""}`}
+                onClick={() => updateDsp({ ...dsp, enabled: !dsp.enabled })}
+              >
+                {dsp.enabled ? "DSP: ON" : "DSP: BYPASS"}
+              </button>
+            </div>
+          </div>
+
+          {dsp.enabled && (
+            <div className="dsp-body">
+              <div className="dsp-row">
+                <label htmlFor="preamp-slider">
+                  Preamp: {dsp.preamp_db >= 0 ? "+" : ""}
+                  {dsp.preamp_db.toFixed(1)} dB
+                </label>
+                <input
+                  id="preamp-slider"
+                  type="range"
+                  min={-12}
+                  max={6}
+                  step={0.5}
+                  value={dsp.preamp_db}
+                  onChange={(e) => updateDsp({ ...dsp, preamp_db: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="eq-grid">
+                {dsp.eq_bands.map((band, idx) => (
+                  <div key={band.freq_hz} className="eq-band">
+                    <span className="eq-val">
+                      {band.gain_db >= 0 ? "+" : ""}
+                      {band.gain_db.toFixed(1)}
+                    </span>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={0.5}
+                      value={band.gain_db}
+                      onChange={(e) => updateEqGain(idx, Number(e.target.value))}
+                      aria-label={`${formatFreq(band.freq_hz)} Hz`}
+                    />
+                    <span className="eq-freq">{formatFreq(band.freq_hz)} Hz</span>
+                  </div>
+                ))}
+              </div>
+
+              <label className="dsp-check">
+                <input
+                  type="checkbox"
+                  checked={dsp.limiter_enabled}
+                  onChange={(e) => updateDsp({ ...dsp, limiter_enabled: e.target.checked })}
+                />
+                Brickwall Limiter ({dsp.limiter_ceiling_db.toFixed(1)} dBFS)
+              </label>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card library-card">
         <div className="library-header">

@@ -9,7 +9,8 @@ use axum::{
     Json, Router,
 };
 use plintha_engine::{
-    AudioDeviceInfo, EngineError, PlaybackState, PlayerEngine, PlayerStatus, RepeatMode, TrackInfo,
+    dsp::DspConfig, AudioDeviceInfo, EngineError, PlaybackState, PlayerEngine, PlayerStatus,
+    RepeatMode, TrackInfo,
 };
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
@@ -283,6 +284,21 @@ async fn prev_track(
     Ok(Json(status))
 }
 
+async fn get_dsp(State(state): State<AppState>) -> Json<DspConfig> {
+    let engine = state.engine.lock().expect("engine lock poisoned");
+    Json(engine.dsp_config().clone())
+}
+
+async fn update_dsp(
+    State(state): State<AppState>,
+    Json(payload): Json<DspConfig>,
+) -> Json<PlayerStatus> {
+    let mut engine = state.engine.lock().expect("engine lock poisoned");
+    let status = engine.set_dsp_config(payload);
+    state.broadcast(&status);
+    Json(status)
+}
+
 async fn set_volume(
     State(state): State<AppState>,
     Json(payload): Json<VolumeRequest>,
@@ -403,6 +419,7 @@ async fn main() {
         .route("/health", get(health))
         .route("/status", get(get_status))
         .route("/ws", get(ws_handler))
+        .route("/dsp", get(get_dsp).post(update_dsp))
         .route("/devices", get(list_devices))
         .route("/devices/select", post(select_device))
         .route("/library", get(get_library))

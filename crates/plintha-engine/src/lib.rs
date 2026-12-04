@@ -1,6 +1,8 @@
+pub mod dsp;
 pub mod library;
 pub mod playback;
 
+use dsp::DspConfig;
 use playback::PlaybackSession;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -56,7 +58,7 @@ pub struct AudioDeviceInfo {
     pub max_sample_rate_hz: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SignalPath {
     pub source_sample_rate_hz: u32,
     pub source_bits_per_sample: Option<u32>,
@@ -66,7 +68,11 @@ pub struct SignalPath {
     pub output_channels: usize,
     pub bit_perfect: bool,
     pub resampling: bool,
+    pub dsp_active: bool,
     pub underruns: u64,
+    pub peak_left_db: f32,
+    pub peak_right_db: f32,
+    pub stages: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,6 +88,7 @@ pub struct PlayerStatus {
     pub output_device: Option<String>,
     pub preferred_device: Option<String>,
     pub signal_path: Option<SignalPath>,
+    pub dsp: DspConfig,
 }
 
 pub struct PlayerEngine {
@@ -93,6 +100,7 @@ pub struct PlayerEngine {
     queue: Vec<TrackInfo>,
     queue_index: Option<usize>,
     preferred_device: Option<String>,
+    dsp_config: DspConfig,
     session: Option<PlaybackSession>,
 }
 
@@ -115,6 +123,7 @@ impl PlayerEngine {
             queue,
             queue_index: None,
             preferred_device: None,
+            dsp_config: DspConfig::default(),
             session: None,
         }
     }
@@ -160,6 +169,18 @@ impl PlayerEngine {
             }
         }
         Ok(self.status())
+    }
+
+    pub fn dsp_config(&self) -> &DspConfig {
+        &self.dsp_config
+    }
+
+    pub fn set_dsp_config(&mut self, config: DspConfig) -> PlayerStatus {
+        self.dsp_config = config;
+        if let Some(session) = &mut self.session {
+            session.update_dsp(&self.dsp_config, self.volume);
+        }
+        self.status()
     }
 
     pub fn set_repeat(&mut self, mode: RepeatMode) -> PlayerStatus {
@@ -246,6 +267,7 @@ impl PlayerEngine {
             output_device,
             preferred_device: self.preferred_device.clone(),
             signal_path,
+            dsp: self.dsp_config.clone(),
         }
     }
 
@@ -334,7 +356,7 @@ impl PlayerEngine {
     pub fn set_volume(&mut self, volume: u8) -> PlayerStatus {
         self.volume = volume.min(100);
         if let Some(session) = &mut self.session {
-            session.set_volume(self.volume);
+            session.set_volume(self.volume, &self.dsp_config);
         }
         self.status()
     }
@@ -383,6 +405,7 @@ impl PlayerEngine {
             PathBuf::from(&track.path),
             self.preferred_device.clone(),
             self.volume,
+            self.dsp_config.clone(),
         )?;
         self.session = Some(session);
         self.state = PlaybackState::Playing;

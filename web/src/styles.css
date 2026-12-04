@@ -336,3 +336,125 @@ body {
   color: #ff8c94;
   font-size: 0.85rem;
 }
+
+.signal-chain {
+  border-top: 1px solid var(--border);
+  padding-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.meter-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.meter-row {
+  display: grid;
+  grid-template-columns: 16px 1fr 56px;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-track {
+  height: 6px;
+  background: #14191d;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00c853 0%, var(--accent) 75%, #ff5252 100%);
+  transition: width 0.15s ease-out;
+}
+
+.meter-val {
+  text-align: right;
+}
+
+.stage-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.stage-chip {
+  font-size: 0.74rem;
+  color: #c7d4df;
+  background: #171c20;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.22rem 0.5rem;
+}
+
+.dsp-actions {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.dsp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.dsp-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  color: #c7d0dd;
+}
+
+.dsp-row input,
+.eq-band input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.eq-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.65rem;
+}
+
+.eq-band {
+  background: #171c20;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.65rem 0.45rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.eq-val {
+  font-size: 0.76rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-freq {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.dsp-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  color: #c7d0dd;
+  cursor: pointer;
+}
+
+.dsp-check input {
+  accent-color: var(--accent);
+}

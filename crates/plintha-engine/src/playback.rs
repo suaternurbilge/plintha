@@ -1,3 +1,4 @@
+use crate::dsp::{DspChain, DspConfig};
 use crate::{AudioDeviceInfo, EngineError, SignalPath};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, SampleRate, StreamConfig};
@@ -28,6 +29,7 @@ const GAIN_RAMP_STEP: f32 = 0.004;
 enum WorkerCommand {
     Seek(f64),
     QueueGapless(PathBuf),
+    UpdateDsp(DspConfig),
 }
 
 struct AudioMetrics {
@@ -40,6 +42,8 @@ struct AudioMetrics {
     underruns: AtomicU64,
     output_sample_rate: AtomicU32,
     gapless_transitioned: AtomicBool,
+    peak_left_bits: AtomicU32,
+    peak_right_bits: AtomicU32,
 }
 
 impl AudioMetrics {
@@ -54,6 +58,8 @@ impl AudioMetrics {
             underruns: AtomicU64::new(0),
             output_sample_rate: AtomicU32::new(output_sample_rate),
             gapless_transitioned: AtomicBool::new(false),
+            peak_left_bits: AtomicU32::new((-96.0_f32).to_bits()),
+            peak_right_bits: AtomicU32::new((-96.0_f32).to_bits()),
         }
     }
 }
@@ -71,6 +77,7 @@ impl PlaybackSession {
         path: PathBuf,
         preferred_device: Option<String>,
         volume: u8,
+        dsp_config: DspConfig,
     ) -> Result<Self, EngineError> {
         let (src_rate, src_channels, src_bits) = probe_audio_params(&path)?;
         let metrics = Arc::new(AudioMetrics::new(volume, src_rate));
@@ -78,6 +85,7 @@ impl PlaybackSession {
         let (cmd_tx, cmd_rx) = mpsc::channel::<WorkerCommand>();
         let (init_tx, init_rx) =
             mpsc::sync_channel::<Result<(String, SignalPath), EngineError>>(1);
+        let dsp_for_worker = dsp_config.clone();
 
         let worker_handle = thread::spawn(move || {
             let setup = (|| -> Result<(cpal::Stream, ringbuf::HeapProd<f32>, String, SignalPath, u32, usize), EngineError> {
@@ -89,18 +97,19 @@ impl PlaybackSession {
                 let out_rate = config.sample_rate.0;
                 let out_channels = config.channels as usize;
 
-                let native_rate_matched = out_rate == src_rate && out_channels == src_channels;
-                let signal_path = SignalPath {
-                    source_sample_rate_hz: src_rate,
-                    source_bits_per_sample: src_bits,
-                    source_channels: src_channels,
-                    output_device: device_name.clone(),
-                    output_sample_rate_hz: out_rate,
-                    output_channels: out_channels,
-                    bit_perfect: native_rate_matched && volume == 100,
-                    resampling: out_rate != src_rate,
-                    underruns: 0,
-                };
+                let signal_path = build_signal_path(
+                    src_rate,
+                    src_bits,
+                    src_channels,
+                    &device_name,
+                    out_rate,
+                    out_channels,
+                    volume,
+                    &dsp_for_worker,
+                    0,
+                    -96.0,
+                    -96.0,
+                );
 
                 info!(
                     "Audio output '{}' opened: {} Hz / {} ch (source: {} Hz / {} ch, bit_perfect={})",
@@ -205,6 +214,7 @@ impl PlaybackSession {
 
             let mut current_path = path;
             let mut next_gapless: Option<PathBuf> = None;
+            let mut dsp_chain = DspChain::new(dsp_for_worker, out_rate as f64, out_channels);
 
             loop {
                 if let Err(err) = decode_track(
@@ -212,6 +222,7 @@ impl PlaybackSession {
                     out_rate,
                     out_channels,
                     &mut prod,
+                    &mut dsp_chain,
                     &metrics_worker,
                     &cmd_rx,
                     &mut next_gapless,
@@ -277,12 +288,31 @@ impl PlaybackSession {
         self.metrics.paused.store(paused, Ordering::Release);
     }
 
-    pub fn set_volume(&mut self, volume: u8) {
+    pub fn set_volume(&mut self, volume: u8, dsp_config: &DspConfig) {
         let clamped = volume.min(100);
         self.metrics.volume.store(clamped, Ordering::Release);
-        self.signal_path.bit_perfect = !self.signal_path.resampling
-            && self.signal_path.source_channels == self.signal_path.output_channels
-            && clamped == 100;
+        self.refresh_signal_path(clamped, dsp_config);
+    }
+
+    pub fn update_dsp(&mut self, dsp_config: &DspConfig, volume: u8) {
+        let _ = self.cmd_tx.send(WorkerCommand::UpdateDsp(dsp_config.clone()));
+        self.refresh_signal_path(volume, dsp_config);
+    }
+
+    fn refresh_signal_path(&mut self, volume: u8, dsp_config: &DspConfig) {
+        self.signal_path = build_signal_path(
+            self.signal_path.source_sample_rate_hz,
+            self.signal_path.source_bits_per_sample,
+            self.signal_path.source_channels,
+            &self.signal_path.output_device,
+            self.signal_path.output_sample_rate_hz,
+            self.signal_path.output_channels,
+            volume,
+            dsp_config,
+            self.metrics.underruns.load(Ordering::Relaxed),
+            f32::from_bits(self.metrics.peak_left_bits.load(Ordering::Relaxed)),
+            f32::from_bits(self.metrics.peak_right_bits.load(Ordering::Relaxed)),
+        );
     }
 
     pub fn seek(&self, seconds: f64) {
@@ -308,6 +338,8 @@ impl PlaybackSession {
     pub fn signal_path(&self) -> SignalPath {
         let mut sp = self.signal_path.clone();
         sp.underruns = self.metrics.underruns.load(Ordering::Relaxed);
+        sp.peak_left_db = f32::from_bits(self.metrics.peak_left_bits.load(Ordering::Relaxed));
+        sp.peak_right_db = f32::from_bits(self.metrics.peak_right_bits.load(Ordering::Relaxed));
         sp
     }
 
@@ -454,6 +486,7 @@ fn decode_track(
     out_rate: u32,
     out_channels: usize,
     prod: &mut ringbuf::HeapProd<f32>,
+    dsp_chain: &mut DspChain,
     metrics: &AudioMetrics,
     cmd_rx: &mpsc::Receiver<WorkerCommand>,
     next_gapless: &mut Option<PathBuf>,
@@ -505,6 +538,7 @@ fn decode_track(
                     };
                     if let Ok(seeked) = probed.format.seek(SeekMode::Accurate, target) {
                         decoder.reset();
+                        dsp_chain.reset();
                         metrics.flush_flag.store(true, Ordering::Release);
                         let new_frames =
                             ((seeked.actual_ts as f64 / src_rate.max(1) as f64) * out_rate as f64)
@@ -514,6 +548,9 @@ fn decode_track(
                 }
                 WorkerCommand::QueueGapless(next_p) => {
                     *next_gapless = Some(next_p);
+                }
+                WorkerCommand::UpdateDsp(cfg) => {
+                    dsp_chain.update_config(cfg);
                 }
             }
         }
@@ -550,7 +587,16 @@ fn decode_track(
         }
         buf.copy_interleaved_ref(decoded);
 
-        let adapted = adapt_samples(buf.samples(), src_channels, out_channels, src_rate, out_rate);
+        let mut adapted = adapt_samples(buf.samples(), src_channels, out_channels, src_rate, out_rate);
+
+        // Run ordered DSP chain on producer thread (never inside realtime audio callback)
+        let peak = dsp_chain.process(&mut adapted);
+        metrics
+            .peak_left_bits
+            .store(peak.left_db.to_bits(), Ordering::Relaxed);
+        metrics
+            .peak_right_bits
+            .store(peak.right_db.to_bits(), Ordering::Relaxed);
 
         // Push into lock-free ring buffer with cooperative sleep backpressure
         let mut offset = 0usize;
@@ -558,7 +604,6 @@ fn decode_track(
             if metrics.stop_flag.load(Ordering::Acquire) {
                 return Ok(());
             }
-            // Also check for immediate seek while waiting for ring buffer space
             if let Ok(cmd) = cmd_rx.try_recv() {
                 match cmd {
                     WorkerCommand::Seek(secs) => {
@@ -572,6 +617,7 @@ fn decode_track(
                             },
                         ) {
                             decoder.reset();
+                            dsp_chain.reset();
                             metrics.flush_flag.store(true, Ordering::Release);
                             let new_frames = ((seeked.actual_ts as f64 / src_rate.max(1) as f64)
                                 * out_rate as f64)
@@ -582,6 +628,9 @@ fn decode_track(
                     }
                     WorkerCommand::QueueGapless(next_p) => {
                         *next_gapless = Some(next_p);
+                    }
+                    WorkerCommand::UpdateDsp(cfg) => {
+                        dsp_chain.update_config(cfg);
                     }
                 }
             }
@@ -648,4 +697,75 @@ fn adapt_samples(
     }
 
     resampled
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_signal_path(
+    src_rate: u32,
+    src_bits: Option<u32>,
+    src_channels: usize,
+    output_device: &str,
+    out_rate: u32,
+    out_channels: usize,
+    volume: u8,
+    dsp_config: &DspConfig,
+    underruns: u64,
+    peak_left_db: f32,
+    peak_right_db: f32,
+) -> SignalPath {
+    let resampling = out_rate != src_rate;
+    let dsp_active = dsp_config.is_processing_active();
+    let bit_perfect = !resampling && !dsp_active && src_channels == out_channels && volume == 100;
+
+    let mut stages = Vec::new();
+    let bits_str = src_bits.map(|b| format!("{b}-bit ")).unwrap_or_default();
+    stages.push(format!(
+        "Source: {:.1} kHz {}{}ch",
+        src_rate as f64 / 1000.0,
+        bits_str,
+        src_channels
+    ));
+
+    if resampling {
+        stages.push(format!(
+            "Resampler: {:.1} → {:.1} kHz",
+            src_rate as f64 / 1000.0,
+            out_rate as f64 / 1000.0
+        ));
+    }
+
+    let dsp_stages = dsp_config.active_stage_names();
+    if !dsp_stages.is_empty() {
+        for s in dsp_stages {
+            stages.push(format!("DSP: {s}"));
+        }
+    } else if bit_perfect {
+        stages.push("Bit-Perfect Passthrough".into());
+    }
+
+    if volume < 100 {
+        stages.push(format!("Volume: {volume}% (64-bit ramp)"));
+    }
+
+    stages.push(format!(
+        "Output: {} @ {:.1} kHz",
+        output_device,
+        out_rate as f64 / 1000.0
+    ));
+
+    SignalPath {
+        source_sample_rate_hz: src_rate,
+        source_bits_per_sample: src_bits,
+        source_channels: src_channels,
+        output_device: output_device.to_string(),
+        output_sample_rate_hz: out_rate,
+        output_channels: out_channels,
+        bit_perfect,
+        resampling,
+        dsp_active,
+        underruns,
+        peak_left_db,
+        peak_right_db,
+        stages,
+    }
 }
