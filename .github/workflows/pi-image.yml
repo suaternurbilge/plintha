@@ -1,0 +1,66 @@
+name: Raspberry Pi Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to package into the Raspberry Pi image (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-rpi-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pi-gen dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y coreutils quilt parted qemu-user-static debootstrap zerofree zip dosfstools \
+            libarchive-tools libcap2-bin grep rsync xz-utils file git curl bc gpg pigz arch-test
+
+      - name: Download Plintha aarch64 release binary
+        env:
+          TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          mkdir -p packaging/pi-gen/stage-plintha/00-install-plintha/files
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/${TAG}/plintha-linux-aarch64" \
+            -o packaging/pi-gen/stage-plintha/00-install-plintha/files/plintha
+          chmod +x packaging/pi-gen/stage-plintha/00-install-plintha/files/plintha
+          cp packaging/systemd/plintha.service packaging/pi-gen/stage-plintha/00-install-plintha/files/plintha.service
+
+      - name: Clone official pi-gen (arm64)
+        run: |
+          git clone --depth 1 --branch arm64 https://github.com/RPi-Distro/pi-gen.git /tmp/pi-gen
+          cp packaging/pi-gen/config /tmp/pi-gen/config
+          cp -r packaging/pi-gen/stage-plintha /tmp/pi-gen/stage-plintha
+          chmod +x /tmp/pi-gen/stage-plintha/prerun.sh /tmp/pi-gen/stage-plintha/00-install-plintha/01-run.sh
+          # Skip default stage2 image export; only export at stage-plintha
+          rm -f /tmp/pi-gen/stage2/EXPORT_IMAGE /tmp/pi-gen/stage2/EXPORT_NOOBS
+
+      - name: Build Raspberry Pi SD card image
+        working-directory: /tmp/pi-gen
+        run: sudo ./build.sh
+
+      - name: Collect & checksum image
+        env:
+          TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          mkdir -p dist
+          IMG_FILE=$(ls /tmp/pi-gen/deploy/*.img.xz | head -n 1)
+          cp "$IMG_FILE" "dist/plintha-${TAG}-rpi-arm64.img.xz"
+          (cd dist && sha256sum "plintha-${TAG}-rpi-arm64.img.xz" > "plintha-${TAG}-rpi-arm64.img.xz.sha256")
+
+      - name: Upload image to GitHub Release
+        env:
+          TAG: ${{ github.event.inputs.release_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$TAG" \
+            "dist/plintha-${TAG}-rpi-arm64.img.xz" \
+            "dist/plintha-${TAG}-rpi-arm64.img.xz.sha256" \
+            --clobber

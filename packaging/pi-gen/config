@@ -1,0 +1,12 @@
+IMG_NAME='plintha-rpi-arm64'
+RELEASE='bookworm'
+DEPLOY_COMPRESSION='xz'
+LOCALE_DEFAULT='en_US.UTF-8'
+TARGET_HOSTNAME='plintha'
+KEYBOARD_KEYMAP='us'
+KEYBOARD_LAYOUT='English (US)'
+TIMEZONE_DEFAULT='UTC'
+FIRST_USER_NAME='plintha'
+FIRST_USER_PASS='plintha'
+ENABLE_SSH=1
+STAGE_LIST="stage0 stage1 stage2 stage-plintha"
