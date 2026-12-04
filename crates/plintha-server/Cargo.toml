@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 mime_guess = "2"
 plintha-engine = { path = "../plintha-engine" }
 rust-embed = "8"
