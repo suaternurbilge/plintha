@@ -1,6 +1,12 @@
-# plintha
+<p align="center">
+  <img src="assets/logo.jpg" alt="Plintha logo" width="220" />
+</p>
 
-An open-source, lightweight, audiophile-grade audio player built for Raspberry Pi.
+<h1 align="center">Plintha</h1>
+
+<p align="center">
+  An open-source, lightweight, audiophile-grade audio player built to run on Raspberry Pi, Orange Pi, and any Linux SBC.
+</p>
 
 ## Architecture
 
@@ -10,7 +16,7 @@ An open-source, lightweight, audiophile-grade audio player built for Raspberry P
 
 ## Goals
 
-- Low-overhead, rock-solid playback on Raspberry Pi (Zero 2 W, Pi 3, Pi 4, Pi 5)
+- Low-overhead, rock-solid playback on any Linux SBC (Raspberry Pi, Orange Pi, NanoPi, Banana Pi, Radxa, x86)
 - High-resolution audio decoding (FLAC, WAV, ALAC, MP3, OGG, AAC)
 - Bit-perfect ALSA / USB & I2S DAC output path
 - Modern, fast Web UI controllable from any device on the local network

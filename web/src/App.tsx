@@ -66,9 +66,12 @@ export function App() {
   return (
     <main className="shell">
       <header className="header">
-        <div>
-          <h1>plintha</h1>
-          <p className="subtitle">Open-source Raspberry Pi Audio Player</p>
+        <div className="brand">
+          <img src="/logo.jpg" alt="Plintha" className="brand-logo" />
+          <div>
+            <h1>Plintha</h1>
+            <p className="subtitle">Open-source Audio Player</p>
+          </div>
         </div>
         <span className={`badge ${error ? "badge-offline" : "badge-online"}`}>
           {error ? "Offline" : status?.state ?? "Connecting..."}

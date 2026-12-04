@@ -1,8 +1,17 @@
 :root {
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #0d1014;
-  color: #eef2f6;
+  --bg: #1b2024;
+  --surface: #22282d;
+  --surface-hover: #2a3238;
+  --border: #323b42;
+  --text: #e6ebf0;
+  --muted: #98a4ae;
+  --accent: #00e5ff;
+  --accent-soft: rgba(0, 229, 255, 0.14);
+  --accent-border: rgba(0, 229, 255, 0.4);
+  background: var(--bg);
+  color: var(--text);
 }
 
 * {
@@ -15,6 +24,7 @@ body {
   display: grid;
   place-items: center;
   padding: 1.5rem;
+  background: radial-gradient(circle at top, #232a30 0%, var(--bg) 60%);
 }
 
 .shell {
@@ -31,53 +41,72 @@ body {
   gap: 1rem;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.brand-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
 .header h1 {
   margin: 0;
-  font-size: 1.75rem;
+  font-size: 1.65rem;
   letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #ffffff 0%, #b8c2cc 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .subtitle {
-  margin: 0.2rem 0 0;
-  color: #8b95a5;
-  font-size: 0.9rem;
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 
 .badge {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  padding: 0.35rem 0.7rem;
+  padding: 0.35rem 0.75rem;
   border-radius: 999px;
   font-weight: 600;
 }
 
 .badge-online {
-  background: #132a1f;
-  color: #5ee2a0;
-  border: 1px solid #1f5138;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
 }
 
 .badge-offline {
-  background: #2b1619;
+  background: #2e181b;
   color: #ff8c94;
-  border: 1px solid #59262c;
+  border: 1px solid #5e2a30;
 }
 
 .card {
-  background: #151a21;
-  border: 1px solid #242c37;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 16px;
   padding: 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
 }
 
 .label {
   font-size: 0.72rem;
-  letter-spacing: 0.1em;
-  color: #7c8799;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .track-meta h2 {
@@ -87,7 +116,7 @@ body {
 
 .specs {
   margin: 0;
-  color: #9ba6b7;
+  color: var(--muted);
   font-size: 0.9rem;
 }
 
@@ -98,18 +127,20 @@ body {
 }
 
 .controls button {
-  background: #202834;
-  color: #eef2f6;
-  border: 1px solid #303b4d;
+  background: #272f36;
+  color: var(--text);
+  border: 1px solid #3a454f;
   border-radius: 10px;
   padding: 0.75rem 1rem;
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .controls button:hover {
-  background: #2a3444;
+  background: var(--surface-hover);
+  border-color: var(--accent-border);
 }
 
 .volume {
@@ -122,7 +153,7 @@ body {
 
 .volume input {
   width: 100%;
-  accent-color: #5ee2a0;
+  accent-color: var(--accent);
 }
 
 .error {
