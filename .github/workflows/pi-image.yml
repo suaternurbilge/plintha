@@ -13,14 +13,14 @@ permissions:
 
 jobs:
   build-rpi-image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
       - name: Install pi-gen dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y coreutils quilt parted qemu-user-static debootstrap zerofree zip dosfstools \
+          sudo apt-get install -y coreutils quilt parted debootstrap zerofree zip dosfstools \
             libarchive-tools libcap2-bin grep rsync xz-utils file git curl bc gpg pigz arch-test
 
       - name: Download Plintha aarch64 release binary

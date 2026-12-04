@@ -1,8 +1,14 @@
 pub mod biquad;
+pub mod compressor;
+pub mod leveller;
 pub mod limiter;
+pub mod r2r;
 
 pub use biquad::{BiquadFilter, EqBand, FilterKind};
+pub use compressor::{CompressorConfig, StereoCompressor};
+pub use leveller::{Leveller, LevellerConfig};
 pub use limiter::PeakLimiter;
+pub use r2r::{R2rConfig, R2rDacModel, R2rModel};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,61 +16,52 @@ use serde::{Deserialize, Serialize};
 pub struct DspConfig {
     /// Master DSP switch. When false, the entire DSP chain is bypassed (bit-perfect path).
     pub enabled: bool,
+    /// Static ReplayGain / Leveller stage.
+    #[serde(default)]
+    pub leveller: LevellerConfig,
     /// Preamp / headroom gain in dB (-12.0 to +6.0).
     pub preamp_db: f32,
     /// Enable parametric EQ stage.
     pub eq_enabled: bool,
-    /// Ordered parametric EQ bands.
+    /// Ordered parametric EQ bands (default: 10-band ISO octave centers).
     pub eq_bands: Vec<EqBand>,
-    /// Brickwall limiter at the end of the chain to prevent clipping.
+    /// Stereo-linked soft-knee compressor.
+    #[serde(default)]
+    pub compressor: CompressorConfig,
+    /// Physical resistor-ladder R2R DAC modeling.
+    #[serde(default)]
+    pub r2r: R2rConfig,
+    /// User-configurable brickwall limiter.
     pub limiter_enabled: bool,
     /// Limiter ceiling in dBFS (default -0.3 dBFS).
     pub limiter_ceiling_db: f32,
+}
+
+pub fn default_10_band_eq() -> Vec<EqBand> {
+    vec![
+        EqBand { enabled: true, kind: FilterKind::LowShelf, freq_hz: 31.0, gain_db: 0.0, q: 0.707 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 62.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 125.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 250.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 500.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 1000.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 2000.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 4000.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::Peaking, freq_hz: 8000.0, gain_db: 0.0, q: 1.0 },
+        EqBand { enabled: true, kind: FilterKind::HighShelf, freq_hz: 16000.0, gain_db: 0.0, q: 0.707 },
+    ]
 }
 
 impl Default for DspConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            leveller: LevellerConfig::default(),
             preamp_db: 0.0,
             eq_enabled: true,
-            eq_bands: vec![
-                EqBand {
-                    enabled: true,
-                    kind: FilterKind::LowShelf,
-                    freq_hz: 60.0,
-                    gain_db: 0.0,
-                    q: 0.707,
-                },
-                EqBand {
-                    enabled: true,
-                    kind: FilterKind::Peaking,
-                    freq_hz: 250.0,
-                    gain_db: 0.0,
-                    q: 1.0,
-                },
-                EqBand {
-                    enabled: true,
-                    kind: FilterKind::Peaking,
-                    freq_hz: 1000.0,
-                    gain_db: 0.0,
-                    q: 1.0,
-                },
-                EqBand {
-                    enabled: true,
-                    kind: FilterKind::Peaking,
-                    freq_hz: 4000.0,
-                    gain_db: 0.0,
-                    q: 1.0,
-                },
-                EqBand {
-                    enabled: true,
-                    kind: FilterKind::HighShelf,
-                    freq_hz: 12000.0,
-                    gain_db: 0.0,
-                    q: 0.707,
-                },
-            ],
+            eq_bands: default_10_band_eq(),
+            compressor: CompressorConfig::default(),
+            r2r: R2rConfig::default(),
             limiter_enabled: true,
             limiter_ceiling_db: -0.3,
         }
@@ -77,13 +74,19 @@ impl DspConfig {
         if !self.enabled {
             return false;
         }
+        let has_leveller = self.leveller.enabled && self.leveller.gain_db.abs() > 0.01;
         let has_preamp = self.preamp_db.abs() > 0.01;
         let has_eq = self.eq_enabled
             && self
                 .eq_bands
                 .iter()
                 .any(|b| b.enabled && b.gain_db.abs() > 0.01);
-        has_preamp || has_eq || self.limiter_enabled
+        has_leveller
+            || has_preamp
+            || has_eq
+            || self.compressor.enabled
+            || self.r2r.enabled
+            || self.limiter_enabled
     }
 
     pub fn active_stage_names(&self) -> Vec<String> {
@@ -91,6 +94,9 @@ impl DspConfig {
             return Vec::new();
         }
         let mut stages = Vec::new();
+        if self.leveller.enabled && self.leveller.gain_db.abs() > 0.01 {
+            stages.push(format!("Leveller ({:+.1} dB)", self.leveller.gain_db));
+        }
         if self.preamp_db.abs() > 0.01 {
             stages.push(format!("Preamp ({:+.1} dB)", self.preamp_db));
         }
@@ -101,11 +107,25 @@ impl DspConfig {
                 .filter(|b| b.enabled && b.gain_db.abs() > 0.01)
                 .count();
             if active_bands > 0 {
-                stages.push(format!("Parametric EQ ({active_bands} active bands)"));
+                stages.push(format!(
+                    "Parametric EQ ({active_bands}/{} bands)",
+                    self.eq_bands.len()
+                ));
             }
+        }
+        if self.compressor.enabled {
+            stages.push(format!(
+                "Compressor ({:.0} dB, {:.1}:1)",
+                self.compressor.threshold_db, self.compressor.ratio
+            ));
+        }
+        if self.r2r.enabled {
+            stages.push(format!("R2R DAC ({})", self.r2r.model.display_label()));
         }
         if self.limiter_enabled {
             stages.push(format!("Limiter ({:.1} dBFS)", self.limiter_ceiling_db));
+        } else if !stages.is_empty() {
+            stages.push("Safety Limiter (-0.3 dBFS)".into());
         }
         stages
     }
@@ -127,25 +147,34 @@ impl Default for PeakMeterReadout {
 }
 
 /// Ordered DSP processing chain executed on the decoder thread before the lock-free ring buffer.
-/// Order: Preamp → Parametric EQ → Brickwall Limiter → Post-Chain Stereo Peak Meter.
+/// Canonical order:
+///   Leveller → Preamp → 10-Band EQ → Compressor → R2R DAC → Limiter / Safety Ceiling → Stereo Peak Meter.
 pub struct DspChain {
     config: DspConfig,
     sample_rate: f64,
     channels: usize,
+    leveller: Leveller,
     preamp_linear: f32,
     filters: Vec<BiquadFilter>,
+    compressor: StereoCompressor,
+    r2r: R2rDacModel,
     limiter: PeakLimiter,
+    safety_limiter: PeakLimiter,
 }
 
 impl DspChain {
     pub fn new(config: DspConfig, sample_rate: f64, channels: usize) -> Self {
         let mut chain = Self {
-            config: config.clone(),
-            sample_rate: sample_rate.max(8_000.0),
-            channels: channels.max(1),
+            leveller: Leveller::new(&config.leveller),
             preamp_linear: 1.0,
             filters: Vec::new(),
+            compressor: StereoCompressor::new(&config.compressor, sample_rate),
+            r2r: R2rDacModel::new(&config.r2r, sample_rate, channels),
             limiter: PeakLimiter::new(config.limiter_ceiling_db, sample_rate),
+            safety_limiter: PeakLimiter::new(-0.3, sample_rate),
+            config,
+            sample_rate: sample_rate.max(8_000.0),
+            channels: channels.max(1),
         };
         chain.rebuild();
         chain
@@ -160,10 +189,14 @@ impl DspChain {
         for f in &mut self.filters {
             f.reset();
         }
+        self.compressor.reset();
+        self.r2r.reset();
         self.limiter.reset();
+        self.safety_limiter.reset();
     }
 
     fn rebuild(&mut self) {
+        self.leveller = Leveller::new(&self.config.leveller);
         self.preamp_linear = 10.0_f32.powf(self.config.preamp_db.clamp(-12.0, 6.0) / 20.0);
         self.filters.clear();
         if self.config.eq_enabled {
@@ -174,23 +207,48 @@ impl DspChain {
                 }
             }
         }
+        self.compressor = StereoCompressor::new(&self.config.compressor, self.sample_rate);
+        self.r2r = R2rDacModel::new(&self.config.r2r, self.sample_rate, self.channels);
         self.limiter = PeakLimiter::new(self.config.limiter_ceiling_db, self.sample_rate);
+        self.safety_limiter = PeakLimiter::new(-0.3, self.sample_rate);
     }
 
     /// Processes interleaved f32 PCM samples in-place and returns the post-chain stereo peak readout.
     /// When `config.enabled == false`, samples are untouched (bit-perfect passthrough) and only metered.
     pub fn process(&mut self, samples: &mut [f32]) -> PeakMeterReadout {
         if self.config.enabled {
+            let mut modified = false;
+
+            if self.leveller.is_active() {
+                self.leveller.process_interleaved(samples);
+                modified = true;
+            }
             if self.config.preamp_db.abs() > 0.01 {
                 for s in samples.iter_mut() {
                     *s *= self.preamp_linear;
                 }
+                modified = true;
             }
-            for filter in &mut self.filters {
-                filter.process_interleaved(samples, self.channels);
+            if !self.filters.is_empty() {
+                for filter in &mut self.filters {
+                    filter.process_interleaved(samples, self.channels);
+                }
+                modified = true;
             }
+            if self.config.compressor.enabled {
+                self.compressor.process_interleaved(samples, self.channels);
+                modified = true;
+            }
+            if self.config.r2r.enabled {
+                self.r2r.process_interleaved(samples, self.channels);
+                modified = true;
+            }
+
             if self.config.limiter_enabled {
                 self.limiter.process_interleaved(samples, self.channels);
+            } else if modified {
+                self.safety_limiter
+                    .process_interleaved(samples, self.channels);
             }
         }
         measure_stereo_peak(samples, self.channels)
@@ -242,6 +300,15 @@ mod tests {
     }
 
     #[test]
+    fn early_return_limiter_is_bit_identical_below_ceiling() {
+        let mut limiter = PeakLimiter::new(-0.3, 48_000.0);
+        let original = vec![0.1_f32, -0.2, 0.3, -0.4];
+        let mut buf = original.clone();
+        limiter.process_interleaved(&mut buf, 2);
+        assert_eq!(buf, original);
+    }
+
+    #[test]
     fn limiter_prevents_clipping_above_ceiling() {
         let cfg = DspConfig {
             enabled: true,
@@ -256,7 +323,96 @@ mod tests {
         let mut buf = vec![0.9_f32; 256];
         chain.process(&mut buf);
         for s in buf {
-            assert!(s.abs() <= ceiling + 1e-4, "sample {s} exceeded ceiling {ceiling}");
+            assert!(
+                s.abs() <= ceiling + 1e-4,
+                "sample {s} exceeded ceiling {ceiling}"
+            );
         }
+    }
+
+    #[test]
+    fn compressor_attenuates_loud_signal_and_spares_quiet_signal() {
+        let cfg = CompressorConfig {
+            enabled: true,
+            threshold_db: -12.0,
+            ratio: 4.0,
+            knee_db: 2.0,
+            attack_ms: 1.0,
+            release_ms: 50.0,
+            makeup_db: 0.0,
+        };
+        let mut comp = StereoCompressor::new(&cfg, 48_000.0);
+        let mut quiet = vec![0.05_f32; 256];
+        comp.process_interleaved(&mut quiet, 2);
+        assert!((quiet[200] - 0.05).abs() < 1e-4);
+
+        let mut loud = vec![0.8_f32; 1024];
+        comp.process_interleaved(&mut loud, 2);
+        assert!(loud[1000] < 0.5, "expected compression, got {}", loud[1000]);
+    }
+
+    #[test]
+    fn leveller_applies_gain_and_bypasses_at_zero() {
+        let off = Leveller::new(&LevellerConfig {
+            enabled: true,
+            gain_db: 0.0,
+        });
+        assert!(!off.is_active());
+
+        let minus_6db = Leveller::new(&LevellerConfig {
+            enabled: true,
+            gain_db: -6.0206,
+        });
+        let mut buf = vec![1.0_f32, -1.0];
+        minus_6db.process_interleaved(&mut buf);
+        assert!((buf[0] - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn r2r_handles_full_scale_extremes_and_models_differ() {
+        let input = vec![-1.0_f32, 1.0, 0.25, -0.25, 0.0, -0.5, 0.5, 0.001];
+
+        let mut out_precise = input.clone();
+        R2rDacModel::new(
+            &R2rConfig {
+                enabled: true,
+                model: R2rModel::Precise,
+            },
+            48_000.0,
+            2,
+        )
+        .process_interleaved(&mut out_precise, 2);
+
+        let mut out_warm = input.clone();
+        R2rDacModel::new(
+            &R2rConfig {
+                enabled: true,
+                model: R2rModel::Warm,
+            },
+            48_000.0,
+            2,
+        )
+        .process_interleaved(&mut out_warm, 2);
+
+        let mut out_vintage = input.clone();
+        R2rDacModel::new(
+            &R2rConfig {
+                enabled: true,
+                model: R2rModel::Vintage,
+            },
+            48_000.0,
+            2,
+        )
+        .process_interleaved(&mut out_vintage, 2);
+
+        for s in out_precise
+            .iter()
+            .chain(out_warm.iter())
+            .chain(out_vintage.iter())
+        {
+            assert!(s.is_finite(), "non-finite R2R sample output");
+        }
+        assert_ne!(out_precise, out_warm);
+        assert_ne!(out_warm, out_vintage);
     }
 }

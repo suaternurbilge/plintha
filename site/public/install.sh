@@ -31,14 +31,20 @@ fi
 if [ -r /proc/device-tree/model ]; then
   BOARD="$(tr -d '\0' < /proc/device-tree/model)"
   log "Detected board: $BOARD"
+  if [ "${PLINTHA_FORCE_INSTALL:-0}" != "1" ]; then
+    case "$BOARD" in
+      "Raspberry Pi Zero"*|"Raspberry Pi 3"*|"Raspberry Pi 2"*|"Raspberry Pi Model"*)
+        fail "Unsupported board: $BOARD (Plintha requires Raspberry Pi 4/5, Orange Pi 5, or an equivalent 64-bit Cortex-A72+/x86_64 machine)"
+        ;;
+    esac
+  fi
 fi
 
 RAW_ARCH="$(uname -m)"
 case "$RAW_ARCH" in
   aarch64|arm64) ARCH="aarch64" ;;
-  armv7l|armv7hf) ARCH="armv7" ;;
   x86_64|amd64) ARCH="x86_64" ;;
-  *) fail "Unsupported architecture: $RAW_ARCH (supported: aarch64, armv7, x86_64)" ;;
+  *) fail "Unsupported architecture: $RAW_ARCH (Plintha requires 64-bit Linux: aarch64 [Raspberry Pi 4/5, Orange Pi 5, etc.] or x86_64)" ;;
 esac
 
 ASSET="plintha-linux-${ARCH}"

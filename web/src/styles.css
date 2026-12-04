@@ -458,3 +458,49 @@ body {
 .dsp-check input {
   accent-color: var(--accent);
 }
+
+.dsp-section {
+  background: #171c20;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.dsp-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dsp-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.65rem;
+}
+
+.dsp-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.dsp-mini input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.dsp-select {
+  background: #20262b;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.32rem 0.55rem;
+  font-size: 0.8rem;
+}

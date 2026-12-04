@@ -5,7 +5,7 @@
 <h1 align="center">Plintha</h1>
 
 <p align="center">
-  An open-source, lightweight, audiophile-grade audio player built to run on Raspberry Pi, Orange Pi, and any Linux SBC.
+  An open-source, lightweight, audiophile-grade audio player built to run on Raspberry Pi 4/5, Orange Pi 5, and modern 64-bit Linux machines.
 </p>
 
 <p align="center">
@@ -22,15 +22,15 @@
 
 ## Goals
 
-- Low-overhead, rock-solid playback on any Linux SBC (Raspberry Pi, Orange Pi, NanoPi, Banana Pi, Radxa, x86)
+- Low-overhead, rock-solid playback on modern 64-bit Linux hardware (Raspberry Pi 4 / Pi 5, Orange Pi 5 / RK3588, Radxa, and x86_64)
 - High-resolution audio decoding (FLAC, WAV, ALAC, MP3, OGG, AAC)
 - Bit-perfect ALSA / USB & I2S DAC output path
 - Modern, fast Web UI controllable from any device on the local network
 
 ## Distribution Strategy
 
-- **Raspberry Pi (Zero 2 W, Pi 3, Pi 4, Pi 5):** Official ready-to-flash SD card image (`.img.xz`) with `plintha` preconfigured out of the box.
-- **Other Linux SBCs & x86 (Orange Pi, NanoPi, Banana Pi, Armbian, Debian):** Self-install via a single command (`curl -sSL https://plintha.stream/install.sh | sh`) or build the single self-contained Rust binary from source.
+- **Raspberry Pi 4 / Pi 5 (64-bit):** Official ready-to-flash 64-bit SD card image (`.img.xz`) with `plintha` preconfigured out of the box.
+- **Other 64-bit Linux SBCs & x86_64 (Orange Pi 5, Radxa, Armbian, Debian, Ubuntu):** Self-install via a single command (`curl -sSL https://plintha.stream/install.sh | sh`) or build the single self-contained Rust binary from source.
 
 ## Development
 
@@ -59,4 +59,4 @@ The Vite dev server runs on `http://127.0.0.1:5173` and proxies `/api` requests 
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

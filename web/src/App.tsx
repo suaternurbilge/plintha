@@ -29,11 +29,36 @@ interface EqBand {
   q: number;
 }
 
+interface LevellerConfig {
+  enabled: boolean;
+  gain_db: number;
+}
+
+interface CompressorConfig {
+  enabled: boolean;
+  threshold_db: number;
+  ratio: number;
+  knee_db: number;
+  attack_ms: number;
+  release_ms: number;
+  makeup_db: number;
+}
+
+type R2rModel = "precise" | "warm" | "vintage";
+
+interface R2rConfig {
+  enabled: boolean;
+  model: R2rModel;
+}
+
 interface DspConfig {
   enabled: boolean;
+  leveller: LevellerConfig;
   preamp_db: number;
   eq_enabled: boolean;
   eq_bands: EqBand[];
+  compressor: CompressorConfig;
+  r2r: R2rConfig;
   limiter_enabled: boolean;
   limiter_ceiling_db: number;
 }
@@ -237,6 +262,7 @@ export function App() {
     if (!dsp) return;
     updateDsp({
       ...dsp,
+      leveller: { ...dsp.leveller, gain_db: 0 },
       preamp_db: 0,
       eq_bands: dsp.eq_bands.map((b) => ({ ...b, gain_db: 0 })),
     });
@@ -261,8 +287,14 @@ export function App() {
             <span className="label">NOW PLAYING</span>
             {sp && (
               <span className={`signal-pill ${sp.bit_perfect ? "signal-bp" : "signal-dsp"}`}>
-                {sp.bit_perfect ? "BIT-PERFECT" : sp.resampling ? "RESAMPLED" : "DSP VOLUME"} ·{" "}
-                {(sp.output_sample_rate_hz / 1000).toFixed(1)} kHz
+                {sp.bit_perfect
+                  ? "BIT-PERFECT"
+                  : sp.resampling
+                    ? "RESAMPLED"
+                    : sp.dsp_active
+                      ? "DSP ACTIVE"
+                      : "DSP VOLUME"}{" "}
+                · {(sp.output_sample_rate_hz / 1000).toFixed(1)} kHz
                 {sp.underruns > 0 ? ` · ${sp.underruns} xrun` : ""}
               </span>
             )}
@@ -402,7 +434,7 @@ export function App() {
               <span className="label">DSP SIGNAL CHAIN</span>
               <p className="specs">
                 {dsp.enabled
-                  ? "64-bit Preamp → Parametric EQ → Brickwall Limiter"
+                  ? "Leveller → Preamp → 10-Band EQ → Compressor → R2R DAC → Limiter"
                   : "Bypassed — pure bit-perfect path"}
               </p>
             </div>
@@ -456,6 +488,161 @@ export function App() {
                     <span className="eq-freq">{formatFreq(band.freq_hz)} Hz</span>
                   </div>
                 ))}
+              </div>
+
+              <div className="dsp-section">
+                <div className="dsp-section-head">
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
+                      checked={dsp.leveller.enabled}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          leveller: { ...dsp.leveller, enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    Leveller (ReplayGain)
+                  </label>
+                  <span className="eq-val">
+                    {dsp.leveller.gain_db >= 0 ? "+" : ""}
+                    {dsp.leveller.gain_db.toFixed(1)} dB
+                  </span>
+                </div>
+                {dsp.leveller.enabled && (
+                  <div className="dsp-row">
+                    <input
+                      type="range"
+                      min={-20}
+                      max={20}
+                      step={0.5}
+                      value={dsp.leveller.gain_db}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          leveller: { ...dsp.leveller, gain_db: Number(e.target.value) },
+                        })
+                      }
+                      aria-label="Leveller gain dB"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="dsp-section">
+                <div className="dsp-section-head">
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
+                      checked={dsp.compressor.enabled}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          compressor: { ...dsp.compressor, enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    Stereo Compressor
+                  </label>
+                  <span className="eq-val">
+                    {dsp.compressor.threshold_db.toFixed(0)} dB · {dsp.compressor.ratio.toFixed(1)}:1
+                  </span>
+                </div>
+                {dsp.compressor.enabled && (
+                  <div className="dsp-inline-grid">
+                    <label className="dsp-mini">
+                      <span>Threshold ({dsp.compressor.threshold_db.toFixed(0)} dB)</span>
+                      <input
+                        type="range"
+                        min={-40}
+                        max={0}
+                        step={1}
+                        value={dsp.compressor.threshold_db}
+                        onChange={(e) =>
+                          updateDsp({
+                            ...dsp,
+                            compressor: {
+                              ...dsp.compressor,
+                              threshold_db: Number(e.target.value),
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="dsp-mini">
+                      <span>Ratio ({dsp.compressor.ratio.toFixed(1)}:1)</span>
+                      <input
+                        type="range"
+                        min={1}
+                        max={12}
+                        step={0.5}
+                        value={dsp.compressor.ratio}
+                        onChange={(e) =>
+                          updateDsp({
+                            ...dsp,
+                            compressor: { ...dsp.compressor, ratio: Number(e.target.value) },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="dsp-mini">
+                      <span>
+                        Makeup ({dsp.compressor.makeup_db >= 0 ? "+" : ""}
+                        {dsp.compressor.makeup_db.toFixed(1)} dB)
+                      </span>
+                      <input
+                        type="range"
+                        min={-6}
+                        max={12}
+                        step={0.5}
+                        value={dsp.compressor.makeup_db}
+                        onChange={(e) =>
+                          updateDsp({
+                            ...dsp,
+                            compressor: {
+                              ...dsp.compressor,
+                              makeup_db: Number(e.target.value),
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="dsp-section">
+                <div className="dsp-section-head">
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
+                      checked={dsp.r2r.enabled}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          r2r: { ...dsp.r2r, enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    R2R DAC Modeling
+                  </label>
+                  <select
+                    className="dsp-select"
+                    value={dsp.r2r.model}
+                    onChange={(e) =>
+                      updateDsp({
+                        ...dsp,
+                        r2r: { ...dsp.r2r, model: e.target.value as R2rModel },
+                      })
+                    }
+                    aria-label="R2R DAC model"
+                  >
+                    <option value="precise">Precise (20-bit PCM1704)</option>
+                    <option value="warm">Warm (20-bit Discrete)</option>
+                    <option value="vintage">Vintage (16-bit NOS)</option>
+                  </select>
+                </div>
               </div>
 
               <label className="dsp-check">
