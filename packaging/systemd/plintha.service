@@ -1,0 +1,20 @@
+[Unit]
+Description=Plintha Audio Player
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=plintha
+Group=audio
+SupplementaryGroups=audio
+Environment=PLINTHA_ADDR=0.0.0.0:8080
+Environment=PLINTHA_MUSIC_DIR=/var/lib/plintha/music
+Environment=RUST_LOG=plintha_server=info,plintha_engine=info
+ExecStart=/usr/local/bin/plintha
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
