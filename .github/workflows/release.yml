@@ -46,7 +46,7 @@ jobs:
             cross: false
           - arch: armv7
             target: armv7-unknown-linux-gnueabihf
-            runner: ubuntu-latest
+            runner: ubuntu-24.04-arm
             cross: true
 
     runs-on: ${{ matrix.runner }}
@@ -66,10 +66,8 @@ jobs:
         if: ${{ matrix.cross }}
         run: |
           sudo dpkg --add-architecture armhf
-          sudo sed -i 's/^deb /deb [arch=amd64] /g' /etc/apt/sources.list || true
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf pkg-config
-          sudo apt-get install -y libasound2-dev:armhf || true
+          sudo apt-get install -y gcc-arm-linux-gnueabihf libasound2-dev:armhf pkg-config
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
