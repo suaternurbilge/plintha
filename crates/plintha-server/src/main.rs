@@ -1,22 +1,24 @@
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        State,
+        Path as AxumPath, Query, State,
     },
-    http::{header, StatusCode, Uri},
+    http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use plintha_engine::{
-    dsp::DspConfig, AudioDeviceInfo, EngineError, PlaybackState, PlayerEngine, PlayerStatus,
-    RepeatMode, TrackInfo,
+    artwork::{ArtworkSize, ArtworkStore},
+    dsp::DspConfig,
+    library::{AlbumEntry, BrowseListing, LibraryIndex},
+    AudioDeviceInfo, EngineError, PlaybackState, PlayerEngine, PlayerStatus, RepeatMode, TrackInfo,
 };
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tower_http::cors::{Any, CorsLayer};
@@ -31,12 +33,25 @@ struct EmbeddedWebUi;
 #[derive(Clone)]
 struct AppState {
     engine: Arc<Mutex<PlayerEngine>>,
+    artwork: Arc<ArtworkStore>,
+    library_index: Arc<RwLock<LibraryIndex>>,
     status_tx: broadcast::Sender<PlayerStatus>,
 }
 
 impl AppState {
     fn broadcast(&self, status: &PlayerStatus) {
         let _ = self.status_tx.send(status.clone());
+    }
+
+    fn prewarm_callback(&self) -> Arc<dyn Fn(u64) + Send + Sync> {
+        let engine = Arc::clone(&self.engine);
+        let status_tx = self.status_tx.clone();
+        Arc::new(move |_version| {
+            if let Ok(mut guard) = engine.lock() {
+                let status = guard.status();
+                let _ = status_tx.send(status);
+            }
+        })
     }
 }
 
@@ -93,9 +108,32 @@ struct JumpRequest {
     index: usize,
 }
 
+#[derive(Deserialize, Default)]
+struct BrowseQuery {
+    path: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ArtworkQuery {
+    size: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PlayFolderRequest {
+    path: String,
+    start_track_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct EnqueueFolderRequest {
+    path: String,
+}
+
 fn map_engine_err(err: EngineError) -> (StatusCode, Json<ErrorResponse>) {
     let code = match err {
-        EngineError::EmptyQueue | EngineError::InvalidIndex => StatusCode::BAD_REQUEST,
+        EngineError::EmptyQueue | EngineError::InvalidIndex | EngineError::InvalidPath(_) => {
+            StatusCode::BAD_REQUEST
+        }
         EngineError::Io(_) => StatusCode::NOT_FOUND,
         EngineError::Decode(_) => StatusCode::UNPROCESSABLE_ENTITY,
         EngineError::AudioOutput(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -165,20 +203,117 @@ async fn select_device(
 }
 
 async fn get_library(State(state): State<AppState>) -> Json<LibraryResponse> {
-    let engine = state.engine.lock().expect("engine lock poisoned");
+    let idx = state
+        .library_index
+        .read()
+        .expect("library index lock poisoned");
     Json(LibraryResponse {
-        music_dir: engine.music_dir().display().to_string(),
-        tracks: engine.library().to_vec(),
+        music_dir: idx.music_dir().display().to_string(),
+        tracks: idx.tracks().to_vec(),
     })
 }
 
 async fn rescan_library(State(state): State<AppState>) -> Json<LibraryResponse> {
+    let (music_dir, tracks) = {
+        let mut engine = state.engine.lock().expect("engine lock poisoned");
+        engine.rescan_library();
+        engine.start_artwork_prewarm(Some(state.prewarm_callback()));
+        let status = engine.status();
+        state.broadcast(&status);
+        (engine.music_dir().display().to_string(), engine.library())
+    };
+    Json(LibraryResponse { music_dir, tracks })
+}
+
+async fn browse_library(
+    State(state): State<AppState>,
+    Query(query): Query<BrowseQuery>,
+) -> Result<Json<BrowseListing>, (StatusCode, Json<ErrorResponse>)> {
+    let rel = query.path.unwrap_or_default();
+    let idx = state
+        .library_index
+        .read()
+        .expect("library index lock poisoned");
+    let listing = idx.browse(&rel).map_err(map_engine_err)?;
+    Ok(Json(listing))
+}
+
+async fn list_albums(State(state): State<AppState>) -> Json<Vec<AlbumEntry>> {
+    let idx = state
+        .library_index
+        .read()
+        .expect("library index lock poisoned");
+    Json(idx.albums())
+}
+
+async fn get_artwork(
+    State(state): State<AppState>,
+    AxumPath(hash): AxumPath<String>,
+    Query(query): Query<ArtworkQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let size = match query.size.as_deref() {
+        Some("full") => ArtworkSize::Full,
+        _ => ArtworkSize::Thumb,
+    };
+    let etag = format!("\"{hash}-{}\"", size.as_str());
+
+    if let Some(inm) = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        if inm.trim() == etag {
+            return (
+                StatusCode::NOT_MODIFIED,
+                [
+                    (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                    (header::ETAG, etag.as_str()),
+                ],
+            )
+                .into_response();
+        }
+    }
+
+    match state.artwork.get_cached_bytes(&hash, size) {
+        Some(bytes) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (header::ETAG, etag.as_str()),
+            ],
+            bytes.to_vec(),
+        )
+            .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            [(header::CACHE_CONTROL, "public, max-age=60")],
+            "Artwork not found",
+        )
+            .into_response(),
+    }
+}
+
+async fn play_folder(
+    State(state): State<AppState>,
+    Json(payload): Json<PlayFolderRequest>,
+) -> Result<Json<PlayerStatus>, (StatusCode, Json<ErrorResponse>)> {
     let mut engine = state.engine.lock().expect("engine lock poisoned");
-    engine.rescan_library();
-    Json(LibraryResponse {
-        music_dir: engine.music_dir().display().to_string(),
-        tracks: engine.library().to_vec(),
-    })
+    let status = engine
+        .play_folder(&payload.path, payload.start_track_path.as_deref())
+        .map_err(map_engine_err)?;
+    state.broadcast(&status);
+    Ok(Json(status))
+}
+
+async fn enqueue_folder(
+    State(state): State<AppState>,
+    Json(payload): Json<EnqueueFolderRequest>,
+) -> Result<Json<PlayerStatus>, (StatusCode, Json<ErrorResponse>)> {
+    let mut engine = state.engine.lock().expect("engine lock poisoned");
+    engine
+        .enqueue_folder(&payload.path)
+        .map_err(map_engine_err)?;
+    let status = engine.status();
+    state.broadcast(&status);
+    Ok(Json(status))
 }
 
 async fn get_queue(State(state): State<AppState>) -> Json<Vec<TrackInfo>> {
@@ -390,13 +525,23 @@ async fn main() {
     );
     info!("Scanning music directory: {}", music_dir.display());
     let engine = PlayerEngine::new(music_dir);
-    info!("Discovered {} audio tracks", engine.library().len());
+    let track_count = engine.library().len();
+    let artwork = engine.artwork_store();
+    let library_index = engine.library_index();
+    info!("Discovered {} audio tracks", track_count);
 
     let (status_tx, _) = broadcast::channel::<PlayerStatus>(64);
     let state = AppState {
         engine: Arc::new(Mutex::new(engine)),
+        artwork,
+        library_index,
         status_tx,
     };
+
+    {
+        let eng = state.engine.lock().expect("engine lock poisoned");
+        eng.start_artwork_prewarm(Some(state.prewarm_callback()));
+    }
 
     // Background telemetry ticker: broadcasts live playback position & handles gapless/auto-advance
     let ticker_state = state.clone();
@@ -424,11 +569,16 @@ async fn main() {
         .route("/devices/select", post(select_device))
         .route("/library", get(get_library))
         .route("/library/rescan", post(rescan_library))
+        .route("/browse", get(browse_library))
+        .route("/albums", get(list_albums))
+        .route("/artwork/{hash}", get(get_artwork))
         .route("/queue", get(get_queue))
         .route("/queue/enqueue", post(enqueue_track))
+        .route("/queue/enqueue-folder", post(enqueue_folder))
         .route("/queue/clear", post(clear_queue))
         .route("/queue/jump", post(jump_queue))
         .route("/playback/play", post(play))
+        .route("/playback/play-folder", post(play_folder))
         .route("/playback/pause", post(pause))
         .route("/playback/stop", post(stop))
         .route("/playback/seek", post(seek))

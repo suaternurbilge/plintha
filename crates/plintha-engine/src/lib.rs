@@ -1,13 +1,17 @@
+pub mod artwork;
 pub mod dsp;
 pub mod hardware;
 pub mod library;
 pub mod playback;
 
+use artwork::ArtworkStore;
 use dsp::DspConfig;
 use hardware::HardwareInfo;
+use library::{AlbumEntry, BrowseListing, LibraryIndex};
 use playback::PlaybackSession;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -22,6 +26,8 @@ pub enum EngineError {
     EmptyQueue,
     #[error("invalid queue index")]
     InvalidIndex,
+    #[error("invalid library path: {0}")]
+    InvalidPath(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +56,8 @@ pub struct TrackInfo {
     pub channels: Option<usize>,
     pub bits_per_sample: Option<u32>,
     pub duration_secs: Option<f64>,
+    #[serde(default)]
+    pub artwork_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +100,7 @@ pub struct PlayerStatus {
     pub signal_path: Option<SignalPath>,
     pub dsp: DspConfig,
     pub hardware: HardwareInfo,
+    pub library_version: u64,
 }
 
 pub struct PlayerEngine {
@@ -99,7 +108,8 @@ pub struct PlayerEngine {
     volume: u8,
     repeat: RepeatMode,
     music_dir: PathBuf,
-    library: Vec<TrackInfo>,
+    artwork: Arc<ArtworkStore>,
+    library_index: Arc<RwLock<LibraryIndex>>,
     queue: Vec<TrackInfo>,
     queue_index: Option<usize>,
     preferred_device: Option<String>,
@@ -116,14 +126,17 @@ impl Default for PlayerEngine {
 
 impl PlayerEngine {
     pub fn new(music_dir: PathBuf) -> Self {
-        let library = library::scan_directory(&music_dir);
-        let queue = library.clone();
+        let artwork = Arc::new(ArtworkStore::new());
+        let initial_index = LibraryIndex::scan(&music_dir, &artwork, 1);
+        let queue = initial_index.tracks().to_vec();
+        let library_index = Arc::new(RwLock::new(initial_index));
         Self {
             state: PlaybackState::Stopped,
             volume: 100, // Default to 100% for bit-perfect passthrough
             repeat: RepeatMode::Off,
             music_dir,
-            library,
+            artwork,
+            library_index,
             queue,
             queue_index: None,
             preferred_device: None,
@@ -137,8 +150,41 @@ impl PlayerEngine {
         &self.music_dir
     }
 
-    pub fn library(&self) -> &[TrackInfo] {
-        &self.library
+    pub fn artwork_store(&self) -> Arc<ArtworkStore> {
+        Arc::clone(&self.artwork)
+    }
+
+    pub fn library_index(&self) -> Arc<RwLock<LibraryIndex>> {
+        Arc::clone(&self.library_index)
+    }
+
+    pub fn library(&self) -> Vec<TrackInfo> {
+        self.library_index
+            .read()
+            .map(|idx| idx.tracks().to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn library_version(&self) -> u64 {
+        self.library_index
+            .read()
+            .map(|idx| idx.version())
+            .unwrap_or(1)
+    }
+
+    pub fn browse(&self, rel_path: &str) -> Result<BrowseListing, EngineError> {
+        let guard = self
+            .library_index
+            .read()
+            .map_err(|e| EngineError::AudioOutput(format!("library lock poisoned: {e}")))?;
+        guard.browse(rel_path)
+    }
+
+    pub fn albums(&self) -> Vec<AlbumEntry> {
+        self.library_index
+            .read()
+            .map(|idx| idx.albums())
+            .unwrap_or_default()
     }
 
     pub fn queue(&self) -> &[TrackInfo] {
@@ -146,11 +192,25 @@ impl PlayerEngine {
     }
 
     pub fn rescan_library(&mut self) -> usize {
-        self.library = library::scan_directory(&self.music_dir);
-        if self.queue.is_empty() {
-            self.queue = self.library.clone();
+        let next_version = self.library_version().saturating_add(1);
+        let new_index = LibraryIndex::scan(&self.music_dir, &self.artwork, next_version);
+        let tracks = new_index.tracks().to_vec();
+        let count = tracks.len();
+        if let Ok(mut guard) = self.library_index.write() {
+            *guard = new_index;
         }
-        self.library.len()
+        if self.queue.is_empty() {
+            self.queue = tracks;
+        }
+        count
+    }
+
+    pub fn start_artwork_prewarm(&self, on_progress: Option<Arc<dyn Fn(u64) + Send + Sync>>) {
+        library::spawn_artwork_prewarmer(
+            Arc::clone(&self.library_index),
+            Arc::clone(&self.artwork),
+            on_progress,
+        );
     }
 
     pub fn output_devices(&self) -> Vec<AudioDeviceInfo> {
@@ -195,10 +255,66 @@ impl PlayerEngine {
     }
 
     pub fn enqueue_path(&mut self, path: &Path) -> Result<usize, EngineError> {
-        let track = library::probe_track(path)?;
+        let mut track = library::probe_track(path)?;
+        if let Ok(idx) = self.library_index.read() {
+            if let Some(hash) = idx.track_artwork_for_path(&track.path) {
+                track.artwork_hash = Some(hash);
+            }
+        }
         self.queue.push(track);
         self.arm_next_gapless();
         Ok(self.queue.len())
+    }
+
+    pub fn enqueue_folder(&mut self, rel_path: &str) -> Result<usize, EngineError> {
+        let tracks = {
+            let guard = self
+                .library_index
+                .read()
+                .map_err(|e| EngineError::AudioOutput(format!("library lock poisoned: {e}")))?;
+            guard.subtree_tracks(rel_path)?
+        };
+        if tracks.is_empty() {
+            return Err(EngineError::EmptyQueue);
+        }
+        self.queue.extend(tracks);
+        self.arm_next_gapless();
+        Ok(self.queue.len())
+    }
+
+    pub fn play_folder(
+        &mut self,
+        rel_path: &str,
+        start_track_path: Option<&str>,
+    ) -> Result<PlayerStatus, EngineError> {
+        let tracks = {
+            let guard = self
+                .library_index
+                .read()
+                .map_err(|e| EngineError::AudioOutput(format!("library lock poisoned: {e}")))?;
+            if start_track_path.is_some() {
+                let direct = guard.direct_tracks(rel_path)?;
+                if direct.is_empty() {
+                    guard.subtree_tracks(rel_path)?
+                } else {
+                    direct
+                }
+            } else {
+                guard.subtree_tracks(rel_path)?
+            }
+        };
+
+        if tracks.is_empty() {
+            return Err(EngineError::EmptyQueue);
+        }
+
+        let start_idx = start_track_path
+            .and_then(|target| tracks.iter().position(|t| t.path == target))
+            .unwrap_or(0);
+
+        self.queue = tracks;
+        self.queue_index = Some(start_idx);
+        self.start_current_track()
     }
 
     pub fn clear_queue(&mut self) -> PlayerStatus {
@@ -243,10 +359,18 @@ impl PlayerEngine {
             }
         }
 
-        let current_track = self
+        let mut current_track = self
             .queue_index
             .and_then(|idx| self.queue.get(idx))
             .cloned();
+        if let Some(ref mut ct) = current_track {
+            if let Ok(idx) = self.library_index.read() {
+                if let Some(hash) = idx.track_artwork_for_path(&ct.path) {
+                    ct.artwork_hash = Some(hash);
+                }
+            }
+        }
+        let library_version = self.library_version();
         let position_secs = self
             .session
             .as_ref()
@@ -274,11 +398,17 @@ impl PlayerEngine {
             signal_path,
             dsp: self.dsp_config.clone(),
             hardware: self.hardware.clone(),
+            library_version,
         }
     }
 
     pub fn play_path(&mut self, path: &Path) -> Result<PlayerStatus, EngineError> {
-        let track = library::probe_track(path)?;
+        let mut track = library::probe_track(path)?;
+        if let Ok(idx) = self.library_index.read() {
+            if let Some(hash) = idx.track_artwork_for_path(&track.path) {
+                track.artwork_hash = Some(hash);
+            }
+        }
 
         if let Some(idx) = self.queue.iter().position(|t| t.path == track.path) {
             self.queue_index = Some(idx);
@@ -454,6 +584,7 @@ mod tests {
                 channels: Some(2),
                 bits_per_sample: Some(16),
                 duration_secs: Some(10.0),
+                artwork_hash: None,
             },
             TrackInfo {
                 path: "/b.flac".into(),
@@ -464,6 +595,7 @@ mod tests {
                 channels: Some(2),
                 bits_per_sample: Some(16),
                 duration_secs: Some(10.0),
+                artwork_hash: None,
             },
         ];
         engine.queue_index = Some(1);

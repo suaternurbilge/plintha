@@ -8,6 +8,7 @@ Plintha is licensed under the [MIT License](LICENSE). It builds upon the followi
 | :--- | :--- | :--- |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | MPL-2.0 | Pure-Rust audio demuxing and decoding (FLAC, WAV, ALAC, MP3, OGG, AAC) |
 | [cpal](https://github.com/RustAudio/cpal) | Apache-2.0 | Cross-platform audio I/O (ALSA on Linux, CoreAudio on macOS) |
+| [image](https://github.com/image-rs/image) | MIT / Apache-2.0 | Pure-Rust album artwork decoding, thumbnail downscaling, and JPEG encoding |
 | [ringbuf](https://github.com/agerasev/ringbuf) | MIT / Apache-2.0 | Lock-free SPSC ring buffer for realtime audio output callbacks |
 | [Axum](https://github.com/tokio-rs/axum) | MIT | HTTP & WebSocket server framework |
 | [Tokio](https://github.com/tokio-rs/tokio) | MIT | Asynchronous runtime |
@@ -35,5 +36,8 @@ Plintha is licensed under the [MIT License](LICENSE). It builds upon the followi
 ## DSP & Modeling References
 
 - **Parametric EQ:** Direct Form II Transposed biquad design following Robert Bristow-Johnson's *Cookbook Formulae for Audio EQ Biquad Filter Coefficients*.
-- **Neural Amp Modeler (NAM) / A2 WaveNet Architecture:** Pure-Rust NAM A2 engine and `.nam` specification following Steven Atkinson's [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) (MIT License). Bundled 48 kHz tube models (`assets/models/tubes/*.nam`) are contributed under the MIT License.
-- **Neural Tape GRU Modeling:** Pure-Rust stereo-packed GRU magnetic tape engine and `.ntape` format inspired by Mikkonen et al., DAFx 2023 ([neural-tape-modeling](https://github.com/mikkoneno/neural-tape-modeling), MIT License). Bundled 48 kHz tape models (`assets/models/tapes/*.ntape`) are contributed under the MIT License.
+- **Neural Amp Modeler & NeuralAmpModelerCore** — Steven Atkinson (`Copyright © 2023`, MIT License):
+  - Runtime inference architecture & `.nam` specification: [sdatkinson/NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) (MIT License).
+  - Training framework used to generate Plintha's bundled 48 kHz `.nam` tube models (`assets/models/tubes/*.nam`): [sdatkinson/neural-amp-modeler](https://github.com/sdatkinson/neural-amp-modeler) (MIT License).
+- **Neural Tape Modeling** — `01tot10` (MIT License):
+  - Recurrent GRU neural tape hysteresis & saturation core: [01tot10/neural-tape-modeling](https://github.com/01tot10/neural-tape-modeling) (MIT License). Bundled 48 kHz `.ntape` tape models (`assets/models/tapes/*.ntape`) are contributed under the MIT License.

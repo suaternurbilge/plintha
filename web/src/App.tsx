@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArtworkImage } from "./ArtworkImage";
 
 type PlaybackState = "stopped" | "playing" | "paused";
 type RepeatMode = "off" | "all" | "one";
+type LibraryTab = "folders" | "albums" | "tracks";
 
 interface TrackInfo {
   path: string;
@@ -12,6 +14,42 @@ interface TrackInfo {
   channels: number | null;
   bits_per_sample: number | null;
   duration_secs: number | null;
+  artwork_hash: string | null;
+}
+
+interface Breadcrumb {
+  name: string;
+  path: string;
+}
+
+interface FolderEntry {
+  name: string;
+  path: string;
+  artwork_hash: string | null;
+  track_count: number;
+  subfolder_count: number;
+  subtitle: string | null;
+}
+
+interface BrowseListing {
+  path: string;
+  music_dir: string;
+  library_version: number;
+  breadcrumbs: Breadcrumb[];
+  folders: FolderEntry[];
+  tracks: TrackInfo[];
+  total_subtree_tracks: number;
+}
+
+interface AlbumEntry {
+  id: string;
+  album: string;
+  artist: string;
+  folder_path: string;
+  artwork_hash: string | null;
+  track_count: number;
+  sample_rate_hz: number | null;
+  bits_per_sample: number | null;
 }
 
 interface AudioDeviceInfo {
@@ -120,6 +158,7 @@ interface PlayerStatus {
   signal_path: SignalPath | null;
   dsp: DspConfig;
   hardware?: HardwareInfo;
+  library_version?: number;
 }
 
 interface LibraryResponse {
@@ -144,6 +183,13 @@ function formatSpecs(track: TrackInfo | null | undefined): string {
   return parts.length > 0 ? parts.join(" · ") : "Lossless Audio";
 }
 
+function formatShortSpec(sr: number | null, bits: number | null): string {
+  const parts: string[] = [];
+  if (sr) parts.push(`${(sr / 1000).toFixed(1)}k`);
+  if (bits) parts.push(`${bits}b`);
+  return parts.join(" / ");
+}
+
 function nextRepeat(current: RepeatMode): RepeatMode {
   if (current === "off") return "all";
   if (current === "all") return "one";
@@ -161,10 +207,51 @@ function formatFreq(hz: number): string {
 export function App() {
   const [status, setStatus] = useState<PlayerStatus | null>(null);
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
+  const [browse, setBrowse] = useState<BrowseListing | null>(null);
+  const [currentFolder, setCurrentFolder] = useState<string>("");
+  const [albums, setAlbums] = useState<AlbumEntry[]>([]);
+  const [activeTab, setActiveTab] = useState<LibraryTab>("folders");
+  const [searchQuery, setSearchQuery] = useState("");
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [rescanning, setRescanning] = useState(false);
+
+  const browseSeqRef = useRef(0);
+  const browseAbortRef = useRef<AbortController | null>(null);
+  const currentFolderRef = useRef(currentFolder);
+  currentFolderRef.current = currentFolder;
+
+  const fetchBrowse = useCallback(async (relPath: string) => {
+    const seq = ++browseSeqRef.current;
+    browseAbortRef.current?.abort();
+    const controller = new AbortController();
+    browseAbortRef.current = controller;
+
+    try {
+      const qs = relPath ? `?path=${encodeURIComponent(relPath)}` : "";
+      const res = await fetch(`/api/browse${qs}`, { signal: controller.signal });
+      if (!res.ok) return;
+      const data: BrowseListing = await res.json();
+      if (seq === browseSeqRef.current) {
+        setBrowse(data);
+        setCurrentFolder(data.path);
+      }
+    } catch (err) {
+      if ((err as DOMException)?.name !== "AbortError") {
+        // ignore transient network errors
+      }
+    }
+  }, []);
+
+  const fetchAlbums = useCallback(async () => {
+    try {
+      const res = await fetch("/api/albums");
+      if (res.ok) setAlbums(await res.json());
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const fetchLibrary = useCallback(async () => {
     try {
@@ -222,15 +309,27 @@ export function App() {
     }
 
     connect();
+    void fetchBrowse("");
+    void fetchAlbums();
     void fetchLibrary();
     void fetchDevices();
 
     return () => {
       disposed = true;
       if (reconnectTimer != null) window.clearTimeout(reconnectTimer);
+      browseAbortRef.current?.abort();
       ws?.close();
     };
-  }, [fetchLibrary, fetchDevices]);
+  }, [fetchBrowse, fetchAlbums, fetchLibrary, fetchDevices]);
+
+  // Refresh visible folder, album grid & track list when background artwork warmer bumps library_version
+  const libraryVersion = status?.library_version;
+  useEffect(() => {
+    if (libraryVersion == null) return;
+    void fetchBrowse(currentFolderRef.current);
+    void fetchAlbums();
+    void fetchLibrary();
+  }, [libraryVersion, fetchBrowse, fetchAlbums, fetchLibrary]);
 
   async function postApi(url: string, body?: Record<string, unknown>) {
     try {
@@ -255,7 +354,11 @@ export function App() {
     setRescanning(true);
     try {
       const res = await fetch("/api/library/rescan", { method: "POST" });
-      if (res.ok) setLibrary(await res.json());
+      if (res.ok) {
+        setLibrary(await res.json());
+        void fetchBrowse(currentFolderRef.current);
+        void fetchAlbums();
+      }
     } finally {
       setRescanning(false);
     }
@@ -296,6 +399,57 @@ export function App() {
     });
   }
 
+  const q = searchQuery.trim().toLowerCase();
+
+  const filteredFolders = useMemo(() => {
+    if (!browse) return [];
+    if (!q) return browse.folders;
+    return browse.folders.filter(
+      (f) =>
+        f.name.toLowerCase().includes(q) || (f.subtitle?.toLowerCase().includes(q) ?? false)
+    );
+  }, [browse, q]);
+
+  const filteredDirectTracks = useMemo(() => {
+    if (!browse) return [];
+    if (!q) return browse.tracks;
+    return browse.tracks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        (t.artist?.toLowerCase().includes(q) ?? false) ||
+        (t.album?.toLowerCase().includes(q) ?? false)
+    );
+  }, [browse, q]);
+
+  // Hide redundant repeated album subtitle inside single-album folders (VMNexus TrackRowView parity)
+  const isSingleAlbumFolder = useMemo(() => {
+    if (!browse || browse.tracks.length < 2) return false;
+    const albumSet = new Set(
+      browse.tracks.map((t) => (t.album ?? "").trim().toLowerCase()).filter(Boolean)
+    );
+    return albumSet.size === 1;
+  }, [browse]);
+
+  const filteredAlbums = useMemo(() => {
+    if (!q) return albums;
+    return albums.filter(
+      (a) => a.album.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+    );
+  }, [albums, q]);
+
+  const filteredAllTracks = useMemo(() => {
+    const list = library?.tracks ?? [];
+    if (!q) return list;
+    return list.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        (t.artist?.toLowerCase().includes(q) ?? false) ||
+        (t.album?.toLowerCase().includes(q) ?? false)
+    );
+  }, [library, q]);
+
+  const totalCount = library?.tracks.length ?? 0;
+
   return (
     <main className="shell">
       <header className="header">
@@ -315,31 +469,40 @@ export function App() {
       </header>
 
       <section className="card">
-        <div className="track-meta">
-          <div className="meta-top">
-            <span className="label">NOW PLAYING</span>
-            {sp && (
-              <span className={`signal-pill ${sp.bit_perfect ? "signal-bp" : "signal-dsp"}`}>
-                {sp.bit_perfect
-                  ? "BIT-PERFECT"
-                  : sp.resampling
-                    ? "RESAMPLED"
-                    : sp.dsp_active
-                      ? "DSP ACTIVE"
-                      : "DSP VOLUME"}{" "}
-                · {(sp.output_sample_rate_hz / 1000).toFixed(1)} kHz
-                {sp.underruns > 0 ? ` · ${sp.underruns} xrun` : ""}
-              </span>
+        <div className="now-playing-hero">
+          <ArtworkImage
+            hash={status?.current_track?.artwork_hash}
+            size="full"
+            alt={status?.current_track?.album ?? status?.current_track?.title ?? "Album artwork"}
+            className="now-art"
+            variant="hero"
+          />
+          <div className="track-meta">
+            <div className="meta-top">
+              <span className="label">NOW PLAYING</span>
+              {sp && (
+                <span className={`signal-pill ${sp.bit_perfect ? "signal-bp" : "signal-dsp"}`}>
+                  {sp.bit_perfect
+                    ? "BIT-PERFECT"
+                    : sp.resampling
+                      ? "RESAMPLED"
+                      : sp.dsp_active
+                        ? "DSP ACTIVE"
+                        : "DSP VOLUME"}{" "}
+                  · {(sp.output_sample_rate_hz / 1000).toFixed(1)} kHz
+                  {sp.underruns > 0 ? ` · ${sp.underruns} xrun` : ""}
+                </span>
+              )}
+            </div>
+            <h2>{status?.current_track?.title ?? "No track loaded"}</h2>
+            {status?.current_track?.artist && (
+              <p className="artist">
+                {status.current_track.artist}
+                {status.current_track.album ? ` — ${status.current_track.album}` : ""}
+              </p>
             )}
+            <p className="specs">{formatSpecs(status?.current_track)}</p>
           </div>
-          <h2>{status?.current_track?.title ?? "No track loaded"}</h2>
-          {status?.current_track?.artist && (
-            <p className="artist">
-              {status.current_track.artist}
-              {status.current_track.album ? ` — ${status.current_track.album}` : ""}
-            </p>
-          )}
-          <p className="specs">{formatSpecs(status?.current_track)}</p>
         </div>
 
         <div className="progress-wrap">
@@ -804,43 +967,331 @@ export function App() {
           <div>
             <span className="label">LOCAL LIBRARY</span>
             <p className="specs">
-              {library ? `${library.tracks.length} tracks · ${library.music_dir}` : "Loading..."}
+              {library
+                ? `${totalCount} tracks · ${albums.length} albums · ${library.music_dir}`
+                : "Loading..."}
             </p>
           </div>
-          <button className="btn-small" onClick={() => void handleRescan()} disabled={rescanning}>
-            {rescanning ? "Scanning..." : "Rescan"}
+          <div className="lib-controls-right">
+            <input
+              type="search"
+              className="lib-search"
+              placeholder="Filter library..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Filter library"
+            />
+            <button className="btn-small" onClick={() => void handleRescan()} disabled={rescanning}>
+              {rescanning ? "Scanning..." : "Rescan"}
+            </button>
+          </div>
+        </div>
+
+        <div className="lib-tabs" role="tablist" aria-label="Library view">
+          <button
+            role="tab"
+            aria-selected={activeTab === "folders"}
+            className={`lib-tab ${activeTab === "folders" ? "lib-tab-active" : ""}`}
+            onClick={() => setActiveTab("folders")}
+          >
+            Folders
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === "albums"}
+            className={`lib-tab ${activeTab === "albums" ? "lib-tab-active" : ""}`}
+            onClick={() => setActiveTab("albums")}
+          >
+            Albums ({albums.length})
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === "tracks"}
+            className={`lib-tab ${activeTab === "tracks" ? "lib-tab-active" : ""}`}
+            onClick={() => setActiveTab("tracks")}
+          >
+            All Tracks ({totalCount})
           </button>
         </div>
 
-        {library && library.tracks.length > 0 ? (
-          <ul className="track-list">
-            {library.tracks.map((track) => {
-              const isCurrent = status?.current_track?.path === track.path;
-              return (
-                <li key={track.path}>
+        {activeTab === "folders" && (
+          <>
+            {browse && (
+              <div className="browse-bar">
+                <nav className="breadcrumbs" aria-label="Folder breadcrumbs">
+                  {browse.breadcrumbs.map((crumb, idx) => (
+                    <span key={crumb.path || "root"} className="crumb-item">
+                      {idx > 0 && <span className="crumb-sep">/</span>}
+                      <button
+                        className={`crumb-btn ${
+                          idx === browse.breadcrumbs.length - 1 ? "crumb-current" : ""
+                        }`}
+                        onClick={() => void fetchBrowse(crumb.path)}
+                      >
+                        {crumb.name}
+                      </button>
+                    </span>
+                  ))}
+                </nav>
+                {browse.total_subtree_tracks > 0 && (
+                  <div className="folder-actions">
+                    <button
+                      className="btn-small"
+                      onClick={() =>
+                        void postApi("/api/playback/play-folder", { path: browse.path })
+                      }
+                    >
+                      Play Folder
+                    </button>
+                    <button
+                      className="btn-small"
+                      onClick={() =>
+                        void postApi("/api/queue/enqueue-folder", { path: browse.path })
+                      }
+                    >
+                      + Queue
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {filteredFolders.length > 0 && (
+              <div className="folder-grid">
+                {filteredFolders.map((folder) => (
                   <button
-                    className={`track-row ${isCurrent ? "track-row-active" : ""}`}
-                    onClick={() => void postApi("/api/playback/play", { path: track.path })}
+                    key={folder.path}
+                    className="folder-card"
+                    onClick={() => void fetchBrowse(folder.path)}
                   >
-                    <div className="track-row-main">
-                      <span className="track-row-title">{track.title}</span>
-                      <span className="track-row-sub">
-                        {track.artist ?? formatSpecs(track)}
+                    <div className="folder-art-wrap">
+                      <ArtworkImage
+                        hash={folder.artwork_hash}
+                        size="thumb"
+                        alt={folder.name}
+                        className="folder-art"
+                        variant="folder"
+                      />
+                      <span className="folder-count-badge">
+                        {folder.subfolder_count > 0
+                          ? `${folder.subfolder_count} dir · ${folder.track_count}`
+                          : `${folder.track_count} trk`}
                       </span>
                     </div>
-                    <span className="track-row-time">{formatTime(track.duration_secs)}</span>
+                    <span className="folder-title">{folder.name}</span>
+                    {folder.subtitle && <span className="folder-sub">{folder.subtitle}</span>}
                   </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="empty-hint">
-            No audio files found. Start the server with{" "}
-            <code>PLINTHA_MUSIC_DIR=/path/to/music</code> and click Rescan.
-          </p>
+                ))}
+              </div>
+            )}
+
+            {filteredDirectTracks.length > 0 && (
+              <ul className="track-list">
+                {filteredDirectTracks.map((track) => {
+                  const isCurrent = status?.current_track?.path === track.path;
+                  const sub = isSingleAlbumFolder
+                    ? track.artist ?? formatSpecs(track)
+                    : track.artist
+                      ? track.album
+                        ? `${track.artist} · ${track.album}`
+                        : track.artist
+                      : formatSpecs(track);
+                  return (
+                    <li key={track.path} className={`track-row ${isCurrent ? "track-row-active" : ""}`}>
+                      <button
+                        className="track-play-hit"
+                        onClick={() =>
+                          void postApi("/api/playback/play-folder", {
+                            path: browse?.path ?? "",
+                            start_track_path: track.path,
+                          })
+                        }
+                      >
+                        <ArtworkImage
+                          hash={track.artwork_hash}
+                          size="thumb"
+                          alt={track.title}
+                          className="track-thumb"
+                          variant="track"
+                        />
+                        <div className="track-row-main">
+                          <span className="track-row-title">{track.title}</span>
+                          <span className="track-row-sub">{sub}</span>
+                        </div>
+                      </button>
+                      <div className="track-row-right">
+                        <span className="track-spec-pill">
+                          {formatShortSpec(track.sample_rate_hz, track.bits_per_sample)}
+                        </span>
+                        <span className="track-row-time">{formatTime(track.duration_secs)}</span>
+                        <button
+                          className="btn-icon"
+                          title="Add to queue"
+                          onClick={() => void postApi("/api/queue/enqueue", { path: track.path })}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {browse &&
+              filteredFolders.length === 0 &&
+              filteredDirectTracks.length === 0 &&
+              totalCount === 0 && (
+                <p className="empty-hint">
+                  No audio files found. Start the server with{" "}
+                  <code>PLINTHA_MUSIC_DIR=/path/to/music</code> and click Rescan.
+                </p>
+              )}
+
+            {browse &&
+              totalCount > 0 &&
+              filteredFolders.length === 0 &&
+              filteredDirectTracks.length === 0 && (
+                <p className="empty-hint">No folders or tracks match "{searchQuery}".</p>
+              )}
+          </>
+        )}
+
+        {activeTab === "albums" && (
+          <>
+            {filteredAlbums.length > 0 ? (
+              <div className="album-grid">
+                {filteredAlbums.map((album) => (
+                  <div key={album.id} className="album-card">
+                    <button
+                      className="album-card-open"
+                      onClick={() => {
+                        setActiveTab("folders");
+                        void fetchBrowse(album.folder_path);
+                      }}
+                    >
+                      <div className="folder-art-wrap">
+                        <ArtworkImage
+                          hash={album.artwork_hash}
+                          size="thumb"
+                          alt={album.album}
+                          className="folder-art"
+                          variant="album"
+                        />
+                        <span className="folder-count-badge">
+                          {album.track_count} trk
+                        </span>
+                      </div>
+                      <span className="folder-title">{album.album}</span>
+                      <span className="folder-sub">{album.artist}</span>
+                    </button>
+                    <button
+                      className="album-play-btn"
+                      onClick={() =>
+                        void postApi("/api/playback/play-folder", { path: album.folder_path })
+                      }
+                    >
+                      Play Album
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="empty-hint">No albums found.</p>
+            )}
+          </>
+        )}
+
+        {activeTab === "tracks" && (
+          <>
+            {filteredAllTracks.length > 0 ? (
+              <ul className="track-list">
+                {filteredAllTracks.map((track) => {
+                  const isCurrent = status?.current_track?.path === track.path;
+                  return (
+                    <li key={track.path} className={`track-row ${isCurrent ? "track-row-active" : ""}`}>
+                      <button
+                        className="track-play-hit"
+                        onClick={() => void postApi("/api/playback/play", { path: track.path })}
+                      >
+                        <ArtworkImage
+                          hash={track.artwork_hash}
+                          size="thumb"
+                          alt={track.title}
+                          className="track-thumb"
+                          variant="track"
+                        />
+                        <div className="track-row-main">
+                          <span className="track-row-title">{track.title}</span>
+                          <span className="track-row-sub">
+                            {track.artist
+                              ? track.album
+                                ? `${track.artist} · ${track.album}`
+                                : track.artist
+                              : formatSpecs(track)}
+                          </span>
+                        </div>
+                      </button>
+                      <div className="track-row-right">
+                        <span className="track-spec-pill">
+                          {formatShortSpec(track.sample_rate_hz, track.bits_per_sample)}
+                        </span>
+                        <span className="track-row-time">{formatTime(track.duration_secs)}</span>
+                        <button
+                          className="btn-icon"
+                          title="Add to queue"
+                          onClick={() => void postApi("/api/queue/enqueue", { path: track.path })}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="empty-hint">
+                No audio files found. Start the server with{" "}
+                <code>PLINTHA_MUSIC_DIR=/path/to/music</code> and click Rescan.
+              </p>
+            )}
+          </>
         )}
       </section>
+
+      <footer className="footer-credits">
+        <span>Plintha (MIT)</span>
+        <span>·</span>
+        <a
+          href="https://github.com/sdatkinson/NeuralAmpModelerCore"
+          target="_blank"
+          rel="noreferrer"
+        >
+          NeuralAmpModelerCore
+        </a>
+        <span>/</span>
+        <a
+          href="https://github.com/sdatkinson/neural-amp-modeler"
+          target="_blank"
+          rel="noreferrer"
+        >
+          neural-amp-modeler
+        </a>
+        <span>(Steven Atkinson, MIT)</span>
+        <span>·</span>
+        <a
+          href="https://github.com/01tot10/neural-tape-modeling"
+          target="_blank"
+          rel="noreferrer"
+        >
+          neural-tape-modeling
+        </a>
+        <span>(01tot10, MIT)</span>
+        <span>·</span>
+        <a href="https://github.com/pdeljanov/Symphonia" target="_blank" rel="noreferrer">
+          Symphonia
+        </a>
+      </footer>
     </main>
   );
 }
