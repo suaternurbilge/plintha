@@ -200,6 +200,124 @@
         color: var(--muted);
       }
 
+      .tiers {
+        margin-top: 4rem;
+      }
+
+      .section-title {
+        margin: 0 0 0.4rem;
+        font-size: 1.55rem;
+        letter-spacing: -0.02em;
+      }
+
+      .section-sub {
+        margin: 0 0 1.4rem;
+        color: var(--muted);
+        font-size: 0.96rem;
+      }
+
+      .tier-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 1.1rem;
+      }
+
+      .tier-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 1.45rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+
+      .tier-card-primary {
+        border-color: var(--accent-border);
+      }
+
+      .tier-badge {
+        align-self: flex-start;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+      }
+
+      .tier-badge-1 {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid var(--accent-border);
+      }
+
+      .tier-badge-2 {
+        background: rgba(255, 193, 7, 0.12);
+        color: #ffd54f;
+        border: 1px solid rgba(255, 193, 7, 0.35);
+      }
+
+      .tier-card h3 {
+        margin: 0;
+        font-size: 1.15rem;
+      }
+
+      .tier-hw {
+        margin: 0;
+        font-size: 0.9rem;
+        color: #d7e2ea;
+      }
+
+      .tier-list {
+        margin: 0.2rem 0 0;
+        padding-left: 1.15rem;
+        font-size: 0.88rem;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+      }
+
+      .compat-wrap {
+        margin-top: 1.25rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        overflow-x: auto;
+      }
+
+      .compat-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.88rem;
+      }
+
+      .compat-table th,
+      .compat-table td {
+        padding: 0.75rem 1rem;
+        text-align: left;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .compat-table th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .compat-table tr:last-child td {
+        border-bottom: none;
+      }
+
+      .compat-note {
+        margin: 0.85rem 0 0;
+        font-size: 0.84rem;
+        color: var(--muted);
+      }
+
       footer {
         margin-top: 4rem;
         padding-top: 1.5rem;
@@ -235,8 +353,8 @@
         <span class="pill">Open Source • MIT License • Built in Rust</span>
         <h1>Audio playback, stripped to the foundation.</h1>
         <p class="lead">
-          Plintha is a lightweight, bit-perfect audio player engineered to run effortlessly on
-          Raspberry Pi 4/5, Orange Pi 5, and modern 64-bit Linux machines.
+          Plintha is a lightweight, bit-perfect 64-bit audio player and DSP engine for Raspberry Pi
+          (Pi 4/5, Pi 3B+, Zero 2 W), modern ARM64 SBCs, and x86_64 Linux.
         </p>
 
         <div class="actions">
@@ -265,26 +383,100 @@
 
       <section class="grid">
         <article class="card">
-          <h2>Raspberry Pi 4/5 Image &amp; 64-bit Linux</h2>
+          <h2>Raspberry Pi Image &amp; 64-bit Linux</h2>
           <p>
-            Official ready-to-flash 64-bit SD card image for Raspberry Pi 4 &amp; Pi 5, plus a
-            single-binary self-install script for Orange Pi 5, Radxa, Armbian, and x86_64 Linux.
+            Official ready-to-flash 64-bit SD card image for Raspberry Pi, plus a single-binary
+            self-install script for Orange Pi 5, Radxa, Armbian, and x86_64 Linux.
           </p>
         </article>
         <article class="card">
-          <h2>Rust + Symphonia Engine</h2>
+          <h2>Bit-Perfect + 64-bit DSP Chain</h2>
           <p>
-            Native decoding for FLAC, WAV, ALAC, MP3, OGG, and AAC with a clean path to
-            bit-perfect ALSA output.
+            Leveller, 10-band EQ, Stereo Compressor, and R2R DAC Modeling — or pure zero-touch
+            bit-perfect passthrough when bypassed.
           </p>
         </article>
         <article class="card">
           <h2>Fast Local Web UI</h2>
           <p>
-            Control playback, volume, and your library from any phone, tablet, or desktop on your
-            network.
+            Live WebSocket status, clickable seek bar, DAC output selector, peak meters, and local
+            library browser embedded in one binary.
           </p>
         </article>
+      </section>
+
+      <section class="tiers">
+        <h2 class="section-title">Supported Hardware &amp; Performance Tiers</h2>
+        <p class="section-sub">
+          A single 64-bit build (<code>aarch64</code> / <code>x86_64</code>) runs across two
+          clearly defined hardware tiers — no 32-bit compromises.
+        </p>
+
+        <div class="tier-grid">
+          <article class="tier-card tier-card-primary">
+            <span class="tier-badge tier-badge-1">Tier 1 · Recommended</span>
+            <h3>Full Neural DSP</h3>
+            <p class="tier-hw">
+              Raspberry Pi 4 / Pi 5, Orange Pi 5 (RK3588), Radxa Rock 5, NanoPi R5/R6, and
+              x86_64 Linux PCs / Mini-PCs.
+            </p>
+            <ul class="tier-list">
+              <li>Bit-Perfect PCM playback (FLAC, WAV, ALAC, MP3, OGG, AAC)</li>
+              <li>10-Band 64-bit Parametric EQ, Leveller, Compressor &amp; Safety Limiter</li>
+              <li>R2R DAC Modeling (Precise / Warm / Vintage NOS)</li>
+              <li>Neural Tube (NAM A2-Full C=8) &amp; Tape Modeling (GRU H=32)</li>
+            </ul>
+          </article>
+
+          <article class="tier-card">
+            <span class="tier-badge tier-badge-2">Tier 2 · 64-bit OS</span>
+            <h3>Bit-Perfect &amp; Core DSP</h3>
+            <p class="tier-hw">
+              Raspberry Pi Zero 2 W, Raspberry Pi 3B / 3B+, Orange Pi Zero 3 (Cortex-A53
+              <code>aarch64</code>).
+            </p>
+            <ul class="tier-list">
+              <li>Bit-Perfect PCM playback over USB or I2S HAT DACs</li>
+              <li>10-Band 64-bit Parametric EQ, Leveller &amp; Safety Limiter</li>
+              <li>Stereo Compressor &amp; R2R DAC Modeling</li>
+              <li>Neural Tube / Tape models require Tier 1 (Cortex-A72/A76+ or x86_64)</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="compat-wrap">
+          <table class="compat-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Tier 1 (Pi 4/5, OPi 5, x86_64)</th>
+                <th>Tier 2 (Zero 2 W, Pi 3B+, 64-bit)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Bit-Perfect Playback &amp; Web UI</td>
+                <td>Full Support</td>
+                <td>Full Support</td>
+              </tr>
+              <tr>
+                <td>10-Band EQ, Leveller, Compressor, R2R DAC</td>
+                <td>Full Support</td>
+                <td>Full Support</td>
+              </tr>
+              <tr>
+                <td>Neural Tube (NAM A2-Full) &amp; Tape (GRU H=32)</td>
+                <td>Full Support</td>
+                <td>Not Recommended (Cortex-A53)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="compat-note">
+          Not supported: 32-bit <code>armv7</code>/<code>armv6</code> boards (Raspberry Pi 1, Pi
+          Zero / Zero W, Pi 2) and 32-bit OS installations.
+        </p>
       </section>
 
       <footer>
