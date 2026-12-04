@@ -1,0 +1,132 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #0d1014;
+  color: #eef2f6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.shell {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+.subtitle {
+  margin: 0.2rem 0 0;
+  color: #8b95a5;
+  font-size: 0.9rem;
+}
+
+.badge {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.badge-online {
+  background: #132a1f;
+  color: #5ee2a0;
+  border: 1px solid #1f5138;
+}
+
+.badge-offline {
+  background: #2b1619;
+  color: #ff8c94;
+  border: 1px solid #59262c;
+}
+
+.card {
+  background: #151a21;
+  border: 1px solid #242c37;
+  border-radius: 16px;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.label {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  color: #7c8799;
+}
+
+.track-meta h2 {
+  margin: 0.35rem 0 0.25rem;
+  font-size: 1.35rem;
+}
+
+.specs {
+  margin: 0;
+  color: #9ba6b7;
+  font-size: 0.9rem;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.controls button {
+  background: #202834;
+  color: #eef2f6;
+  border: 1px solid #303b4d;
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.controls button:hover {
+  background: #2a3444;
+}
+
+.volume {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: #c7d0dd;
+}
+
+.volume input {
+  width: 100%;
+  accent-color: #5ee2a0;
+}
+
+.error {
+  margin: 0;
+  color: #ff8c94;
+  font-size: 0.85rem;
+}

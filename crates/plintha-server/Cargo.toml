@@ -1,0 +1,15 @@
+[package]
+name = "plintha-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.8"
+plintha-engine = { path = "../plintha-engine" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
