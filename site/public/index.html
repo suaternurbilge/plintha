@@ -37,7 +37,38 @@
       .wrap {
         width: min(920px, 92%);
         margin: 0 auto;
-        padding: 3.5rem 0 4.5rem;
+        padding: 1.75rem 0 4.5rem;
+      }
+
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 2.5rem;
+      }
+
+      .nav-wordmark {
+        height: 36px;
+        width: auto;
+        display: block;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 1.25rem;
+        font-size: 0.92rem;
+      }
+
+      .nav-links a {
+        color: var(--muted);
+        text-decoration: none;
+        font-weight: 500;
+      }
+
+      .nav-links a:hover {
+        color: var(--accent);
       }
 
       .hero {
@@ -189,6 +220,16 @@
   </head>
   <body>
     <main class="wrap">
+      <nav class="nav">
+        <a href="/">
+          <img src="/logo-wordmark.png" alt="Plintha" class="nav-wordmark" />
+        </a>
+        <div class="nav-links">
+          <a href="https://github.com/suaternurbilge/plintha" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://gitlab.com/ernurbilge/plintha" target="_blank" rel="noreferrer">GitLab</a>
+        </div>
+      </nav>
+
       <section class="hero">
         <img src="/logo.png" alt="Plintha logo" class="logo" />
         <span class="pill">Open Source • MIT License • Built in Rust</span>
