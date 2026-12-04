@@ -8,6 +8,12 @@
   An open-source, lightweight, audiophile-grade audio player built to run on Raspberry Pi, Orange Pi, and any Linux SBC.
 </p>
 
+<p align="center">
+  <a href="https://plintha.stream"><strong>plintha.stream</strong></a> ·
+  <a href="https://github.com/suaternurbilge/plintha">GitHub</a> ·
+  <a href="https://gitlab.com/ernurbilge/plintha">GitLab</a>
+</p>
+
 ## Architecture
 
 - **`crates/plintha-engine`**: Core audio engine (decoding via Symphonia, playback state, queue management, ALSA / cross-platform audio output).

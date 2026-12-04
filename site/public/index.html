@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Plintha — Open-Source Audio Player for Any Linux SBC</title>
+    <meta
+      name="description"
+      content="Plintha is an open-source, lightweight, audiophile-grade audio player written in Rust for Raspberry Pi, Orange Pi, and any Linux SBC."
+    />
+    <link rel="icon" type="image/jpeg" href="/logo.jpg" />
+    <style>
+      :root {
+        --bg: #171c20;
+        --surface: #20262b;
+        --border: #2e373f;
+        --text: #eaf0f5;
+        --muted: #9aa7b2;
+        --accent: #00e5ff;
+        --accent-soft: rgba(0, 229, 255, 0.12);
+        --accent-border: rgba(0, 229, 255, 0.35);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at 50% 0%, #232b32 0%, var(--bg) 55%);
+        color: var(--text);
+        line-height: 1.6;
+        min-height: 100vh;
+      }
+
+      .wrap {
+        width: min(920px, 92%);
+        margin: 0 auto;
+        padding: 3.5rem 0 4.5rem;
+      }
+
+      .hero {
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1.25rem;
+      }
+
+      .logo {
+        width: 176px;
+        height: 176px;
+        border-radius: 28px;
+        border: 1px solid var(--border);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.35rem 0.9rem;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        color: var(--accent);
+        font-size: 0.8rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(2.2rem, 5vw, 3.2rem);
+        letter-spacing: -0.03em;
+        background: linear-gradient(135deg, #ffffff 0%, #b5c0ca 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .lead {
+        margin: 0;
+        max-width: 620px;
+        font-size: 1.12rem;
+        color: var(--muted);
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.85rem;
+        margin-top: 0.5rem;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.78rem 1.35rem;
+        border-radius: 12px;
+        font-weight: 600;
+        font-size: 0.95rem;
+        text-decoration: none;
+        transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #0b1418;
+      }
+
+      .btn-secondary {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+
+      .btn-secondary:hover {
+        border-color: var(--accent-border);
+      }
+
+      .install-box {
+        margin-top: 1.5rem;
+        width: min(560px, 100%);
+        background: #121619;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 0.95rem 1.2rem;
+        text-align: left;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.9rem;
+        color: #d7e2ea;
+        overflow-x: auto;
+      }
+
+      .install-box span {
+        color: var(--accent);
+        user-select: none;
+      }
+
+      .grid {
+        margin-top: 4rem;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 1.1rem;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 1.4rem;
+      }
+
+      .card h2 {
+        margin: 0 0 0.45rem;
+        font-size: 1.05rem;
+        color: var(--text);
+      }
+
+      .card p {
+        margin: 0;
+        font-size: 0.93rem;
+        color: var(--muted);
+      }
+
+      footer {
+        margin-top: 4rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.75rem;
+        font-size: 0.88rem;
+        color: var(--muted);
+      }
+
+      footer a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="hero">
+        <img src="/logo.jpg" alt="Plintha logo" class="logo" />
+        <span class="pill">Open Source • MIT License • Built in Rust</span>
+        <h1>Audio playback, stripped to the foundation.</h1>
+        <p class="lead">
+          Plintha is a lightweight, bit-perfect audio player engineered to run effortlessly on
+          Raspberry Pi, Orange Pi, NanoPi, Banana Pi, or any Linux SBC.
+        </p>
+
+        <div class="actions">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/suaternurbilge/plintha"
+            target="_blank"
+            rel="noreferrer"
+          >
+            View on GitHub
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://gitlab.com/ernurbilge/plintha"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Mirror on GitLab
+          </a>
+        </div>
+
+        <div class="install-box">
+          <code><span>$</span> curl -sSL https://plintha.stream/install.sh | sh</code>
+        </div>
+      </section>
+
+      <section class="grid">
+        <article class="card">
+          <h2>Runs on Any SBC</h2>
+          <p>
+            Zero heavy runtime dependencies. Designed for ARM64, ARMv7, and x86_64 Linux boards
+            with USB or I2S DACs.
+          </p>
+        </article>
+        <article class="card">
+          <h2>Rust + Symphonia Engine</h2>
+          <p>
+            Native decoding for FLAC, WAV, ALAC, MP3, OGG, and AAC with a clean path to
+            bit-perfect ALSA output.
+          </p>
+        </article>
+        <article class="card">
+          <h2>Fast Local Web UI</h2>
+          <p>
+            Control playback, volume, and your library from any phone, tablet, or desktop on your
+            network.
+          </p>
+        </article>
+      </section>
+
+      <footer>
+        <span>Plintha — Open-source audio player</span>
+        <span>
+          <a href="https://github.com/suaternurbilge/plintha">GitHub</a> ·
+          <a href="https://gitlab.com/ernurbilge/plintha">GitLab</a> · MIT License
+        </span>
+      </footer>
+    </main>
+  </body>
+</html>
