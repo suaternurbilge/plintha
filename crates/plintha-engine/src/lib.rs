@@ -1,8 +1,10 @@
 pub mod dsp;
+pub mod hardware;
 pub mod library;
 pub mod playback;
 
 use dsp::DspConfig;
+use hardware::HardwareInfo;
 use playback::PlaybackSession;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -89,6 +91,7 @@ pub struct PlayerStatus {
     pub preferred_device: Option<String>,
     pub signal_path: Option<SignalPath>,
     pub dsp: DspConfig,
+    pub hardware: HardwareInfo,
 }
 
 pub struct PlayerEngine {
@@ -101,6 +104,7 @@ pub struct PlayerEngine {
     queue_index: Option<usize>,
     preferred_device: Option<String>,
     dsp_config: DspConfig,
+    hardware: HardwareInfo,
     session: Option<PlaybackSession>,
 }
 
@@ -124,6 +128,7 @@ impl PlayerEngine {
             queue_index: None,
             preferred_device: None,
             dsp_config: DspConfig::default(),
+            hardware: hardware::detect_hardware(),
             session: None,
         }
     }
@@ -268,6 +273,7 @@ impl PlayerEngine {
             preferred_device: self.preferred_device.clone(),
             signal_path,
             dsp: self.dsp_config.clone(),
+            hardware: self.hardware.clone(),
         }
     }
 

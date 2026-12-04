@@ -2,15 +2,20 @@ pub mod biquad;
 pub mod compressor;
 pub mod leveller;
 pub mod limiter;
+pub mod nam_a2;
 pub mod r2r;
+pub mod tape_gru;
 
 pub use biquad::{BiquadFilter, EqBand, FilterKind};
 pub use compressor::{CompressorConfig, StereoCompressor};
 pub use leveller::{Leveller, LevellerConfig};
 pub use limiter::PeakLimiter;
+pub use nam_a2::{StereoTubeProcessor, TubeConfig, TubeModelId};
 pub use r2r::{R2rConfig, R2rDacModel, R2rModel};
+pub use tape_gru::{TapeConfig, TapeGruProcessor, TapeModelId};
 
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DspConfig {
@@ -28,9 +33,15 @@ pub struct DspConfig {
     /// Stereo-linked soft-knee compressor.
     #[serde(default)]
     pub compressor: CompressorConfig,
+    /// Neural magnetic tape saturation (GRU).
+    #[serde(default)]
+    pub tape: TapeConfig,
     /// Physical resistor-ladder R2R DAC modeling.
     #[serde(default)]
     pub r2r: R2rConfig,
+    /// Neural vacuum tube modeling (NAM A2 WaveNet).
+    #[serde(default)]
+    pub tube: TubeConfig,
     /// User-configurable brickwall limiter.
     pub limiter_enabled: bool,
     /// Limiter ceiling in dBFS (default -0.3 dBFS).
@@ -61,7 +72,9 @@ impl Default for DspConfig {
             eq_enabled: true,
             eq_bands: default_10_band_eq(),
             compressor: CompressorConfig::default(),
+            tape: TapeConfig::default(),
             r2r: R2rConfig::default(),
+            tube: TubeConfig::default(),
             limiter_enabled: true,
             limiter_ceiling_db: -0.3,
         }
@@ -85,7 +98,9 @@ impl DspConfig {
             || has_preamp
             || has_eq
             || self.compressor.enabled
+            || self.tape.enabled
             || self.r2r.enabled
+            || self.tube.enabled
             || self.limiter_enabled
     }
 
@@ -119,8 +134,14 @@ impl DspConfig {
                 self.compressor.threshold_db, self.compressor.ratio
             ));
         }
+        if self.tape.enabled {
+            stages.push(format!("Tape ({})", self.tape.model.display_label()));
+        }
         if self.r2r.enabled {
             stages.push(format!("R2R DAC ({})", self.r2r.model.display_label()));
+        }
+        if self.tube.enabled {
+            stages.push(format!("Tube NAM A2 ({})", self.tube.model.display_label()));
         }
         if self.limiter_enabled {
             stages.push(format!("Limiter ({:.1} dBFS)", self.limiter_ceiling_db));
@@ -148,7 +169,7 @@ impl Default for PeakMeterReadout {
 
 /// Ordered DSP processing chain executed on the decoder thread before the lock-free ring buffer.
 /// Canonical order:
-///   Leveller → Preamp → 10-Band EQ → Compressor → R2R DAC → Limiter / Safety Ceiling → Stereo Peak Meter.
+///   Leveller → Preamp → 10-Band EQ → Compressor → Tape Machine (GRU) → R2R DAC → Tube Modeling (NAM A2) → Limiter / Safety Ceiling → Stereo Peak Meter.
 pub struct DspChain {
     config: DspConfig,
     sample_rate: f64,
@@ -157,7 +178,9 @@ pub struct DspChain {
     preamp_linear: f32,
     filters: Vec<BiquadFilter>,
     compressor: StereoCompressor,
+    tape: Option<TapeGruProcessor>,
     r2r: R2rDacModel,
+    tube: Option<StereoTubeProcessor>,
     limiter: PeakLimiter,
     safety_limiter: PeakLimiter,
 }
@@ -169,7 +192,9 @@ impl DspChain {
             preamp_linear: 1.0,
             filters: Vec::new(),
             compressor: StereoCompressor::new(&config.compressor, sample_rate),
+            tape: None,
             r2r: R2rDacModel::new(&config.r2r, sample_rate, channels),
+            tube: None,
             limiter: PeakLimiter::new(config.limiter_ceiling_db, sample_rate),
             safety_limiter: PeakLimiter::new(-0.3, sample_rate),
             config,
@@ -190,7 +215,13 @@ impl DspChain {
             f.reset();
         }
         self.compressor.reset();
+        if let Some(tape) = &mut self.tape {
+            tape.reset();
+        }
         self.r2r.reset();
+        if let Some(tube) = &mut self.tube {
+            tube.reset();
+        }
         self.limiter.reset();
         self.safety_limiter.reset();
     }
@@ -211,6 +242,50 @@ impl DspChain {
         self.r2r = R2rDacModel::new(&self.config.r2r, self.sample_rate, self.channels);
         self.limiter = PeakLimiter::new(self.config.limiter_ceiling_db, self.sample_rate);
         self.safety_limiter = PeakLimiter::new(-0.3, self.sample_rate);
+
+        // Lazily load and cache Tape GRU processor only when enabled
+        if self.config.enabled && self.config.tape.enabled {
+            let needs_reload = self
+                .tape
+                .as_ref()
+                .map(|t| t.model_id != self.config.tape.model)
+                .unwrap_or(true);
+            if needs_reload {
+                match TapeGruProcessor::from_config(&self.config.tape) {
+                    Ok(proc) => self.tape = Some(proc),
+                    Err(err) => {
+                        warn!("Failed to load Tape GRU model: {err}");
+                        self.tape = None;
+                    }
+                }
+            } else if let Some(tape) = &mut self.tape {
+                tape.set_wet_mix(self.config.tape.wet_mix);
+            }
+        } else {
+            self.tape = None;
+        }
+
+        // Lazily load and cache Tube NAM A2 processor only when enabled
+        if self.config.enabled && self.config.tube.enabled {
+            let needs_reload = self
+                .tube
+                .as_ref()
+                .map(|t| t.model_id != self.config.tube.model)
+                .unwrap_or(true);
+            if needs_reload {
+                match StereoTubeProcessor::from_config(&self.config.tube) {
+                    Ok(proc) => self.tube = Some(proc),
+                    Err(err) => {
+                        warn!("Failed to load Tube NAM A2 model: {err}");
+                        self.tube = None;
+                    }
+                }
+            } else if let Some(tube) = &mut self.tube {
+                tube.set_wet_mix(self.config.tube.wet_mix);
+            }
+        } else {
+            self.tube = None;
+        }
     }
 
     /// Processes interleaved f32 PCM samples in-place and returns the post-chain stereo peak readout.
@@ -239,8 +314,16 @@ impl DspChain {
                 self.compressor.process_interleaved(samples, self.channels);
                 modified = true;
             }
+            if let Some(tape) = &mut self.tape {
+                tape.process_interleaved(samples, self.channels);
+                modified = true;
+            }
             if self.config.r2r.enabled {
                 self.r2r.process_interleaved(samples, self.channels);
+                modified = true;
+            }
+            if let Some(tube) = &mut self.tube {
+                tube.process_interleaved(samples, self.channels);
                 modified = true;
             }
 
@@ -414,5 +497,63 @@ mod tests {
         }
         assert_ne!(out_precise, out_warm);
         assert_ne!(out_warm, out_vintage);
+    }
+
+    #[test]
+    fn nam_a2_loads_embedded_12ax7a_and_processes_audio() {
+        let mut tube = StereoTubeProcessor::from_config(&TubeConfig {
+            enabled: true,
+            model: TubeModelId::Tube12ax7a,
+            wet_mix: 0.75,
+        })
+        .expect("embedded 12ax7a.nam should load");
+
+        let frames = 512;
+        let mut buf = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let s = 0.25 * (2.0 * std::f32::consts::PI * 1000.0 * (i as f32) / 48_000.0).sin();
+            buf.push(s);
+            buf.push(s);
+        }
+        tube.process_interleaved(&mut buf, 2);
+
+        let mut energy = 0.0_f32;
+        for f in 0..frames {
+            let l = buf[f * 2];
+            let r = buf[f * 2 + 1];
+            assert!(l.is_finite() && r.is_finite());
+            assert!((l - r).abs() < 1e-6, "stereo L/R mismatch at frame {f}");
+            energy += l * l;
+        }
+        assert!(energy > 0.1, "expected non-zero tube output energy");
+    }
+
+    #[test]
+    fn tape_gru_loads_embedded_revox_and_processes_audio() {
+        let mut tape = TapeGruProcessor::from_config(&TapeConfig {
+            enabled: true,
+            model: TapeModelId::Revox75ips,
+            wet_mix: 0.75,
+        })
+        .expect("embedded revox-7_5ips.ntape should load");
+
+        let frames = 512;
+        let mut buf = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let s = 0.25 * (2.0 * std::f32::consts::PI * 1000.0 * (i as f32) / 48_000.0).sin();
+            buf.push(s);
+            buf.push(s);
+        }
+        tape.process_interleaved(&mut buf, 2);
+
+        let mut energy = 0.0_f32;
+        for f in 0..frames {
+            let l = buf[f * 2];
+            let r = buf[f * 2 + 1];
+            assert!(l.is_finite() && r.is_finite());
+            assert!((l - r).abs() < 1e-6, "stereo L/R mismatch at frame {f}");
+            energy += l * l;
+        }
+        assert!(energy > 0.1, "expected non-zero tape output energy");
     }
 }

@@ -44,11 +44,36 @@ interface CompressorConfig {
   makeup_db: number;
 }
 
+type HardwareTier = "tier1" | "tier2";
+
+interface HardwareInfo {
+  tier: HardwareTier;
+  board: string;
+  arch: string;
+  neural_warning: string | null;
+}
+
 type R2rModel = "precise" | "warm" | "vintage";
 
 interface R2rConfig {
   enabled: boolean;
   model: R2rModel;
+}
+
+type TapeModelId = "revox_7_5ips" | "studer_15ips" | "cassette_cro2" | "cassette_metal";
+
+interface TapeConfig {
+  enabled: boolean;
+  model: TapeModelId;
+  wet_mix: number;
+}
+
+type TubeModelId = "12ax7a" | "12at7" | "5654w" | "5670w";
+
+interface TubeConfig {
+  enabled: boolean;
+  model: TubeModelId;
+  wet_mix: number;
 }
 
 interface DspConfig {
@@ -58,7 +83,9 @@ interface DspConfig {
   eq_enabled: boolean;
   eq_bands: EqBand[];
   compressor: CompressorConfig;
+  tape: TapeConfig;
   r2r: R2rConfig;
+  tube: TubeConfig;
   limiter_enabled: boolean;
   limiter_ceiling_db: number;
 }
@@ -92,6 +119,7 @@ interface PlayerStatus {
   preferred_device: string | null;
   signal_path: SignalPath | null;
   dsp: DspConfig;
+  hardware?: HardwareInfo;
 }
 
 interface LibraryResponse {
@@ -275,6 +303,11 @@ export function App() {
           <img src="/logo-wordmark.png" alt="Plintha" className="brand-wordmark" />
         </div>
         <div className="header-meta">
+          {status?.hardware && (
+            <span className="tier-pill" title={status.hardware.board}>
+              {status.hardware.tier === "tier1" ? "Tier 1" : "Tier 2"} · {status.hardware.arch}
+            </span>
+          )}
           <span className={`badge ${!wsConnected ? "badge-offline" : "badge-online"}`}>
             {!wsConnected ? "Offline" : status?.state ?? "Connected"}
           </span>
@@ -434,7 +467,7 @@ export function App() {
               <span className="label">DSP SIGNAL CHAIN</span>
               <p className="specs">
                 {dsp.enabled
-                  ? "Leveller → Preamp → 10-Band EQ → Compressor → R2R DAC → Limiter"
+                  ? "Leveller → Preamp → 10-Band EQ → Compressor → Tape → R2R → Tube → Limiter"
                   : "Bypassed — pure bit-perfect path"}
               </p>
             </div>
@@ -617,6 +650,58 @@ export function App() {
                   <label className="dsp-check">
                     <input
                       type="checkbox"
+                      checked={dsp.tape.enabled}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          tape: { ...dsp.tape, enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    Tape Machine (Neural GRU)
+                  </label>
+                  <select
+                    className="dsp-select"
+                    value={dsp.tape.model}
+                    onChange={(e) =>
+                      updateDsp({
+                        ...dsp,
+                        tape: { ...dsp.tape, model: e.target.value as TapeModelId },
+                      })
+                    }
+                    aria-label="Tape model"
+                  >
+                    <option value="revox_7_5ips">Revox 7.5 ips (NAB)</option>
+                    <option value="studer_15ips">Studer 15 ips (IEC)</option>
+                    <option value="cassette_cro2">Cassette CrO2 (Type II)</option>
+                    <option value="cassette_metal">Cassette Metal (Type IV)</option>
+                  </select>
+                </div>
+                {dsp.tape.enabled && (
+                  <label className="dsp-mini">
+                    <span>Tape Mix: {Math.round(dsp.tape.wet_mix * 100)}%</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(dsp.tape.wet_mix * 100)}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          tape: { ...dsp.tape, wet_mix: Number(e.target.value) / 100 },
+                        })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="dsp-section">
+                <div className="dsp-section-head">
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
                       checked={dsp.r2r.enabled}
                       onChange={(e) =>
                         updateDsp({
@@ -644,6 +729,62 @@ export function App() {
                   </select>
                 </div>
               </div>
+
+              <div className="dsp-section">
+                <div className="dsp-section-head">
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
+                      checked={dsp.tube.enabled}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          tube: { ...dsp.tube, enabled: e.target.checked },
+                        })
+                      }
+                    />
+                    Tube Modeling (NAM A2)
+                  </label>
+                  <select
+                    className="dsp-select"
+                    value={dsp.tube.model}
+                    onChange={(e) =>
+                      updateDsp({
+                        ...dsp,
+                        tube: { ...dsp.tube, model: e.target.value as TubeModelId },
+                      })
+                    }
+                    aria-label="Tube model"
+                  >
+                    <option value="12ax7a">12AX7A (High-Mu)</option>
+                    <option value="12at7">12AT7 (Medium-Mu)</option>
+                    <option value="5654w">JAN 5654W</option>
+                    <option value="5670w">JAN 5670W</option>
+                  </select>
+                </div>
+                {dsp.tube.enabled && (
+                  <label className="dsp-mini">
+                    <span>Tube Mix: {Math.round(dsp.tube.wet_mix * 100)}%</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(dsp.tube.wet_mix * 100)}
+                      onChange={(e) =>
+                        updateDsp({
+                          ...dsp,
+                          tube: { ...dsp.tube, wet_mix: Number(e.target.value) / 100 },
+                        })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+
+              {status?.hardware?.neural_warning && (
+                <p className="tier-warn">{status.hardware.neural_warning}</p>
+              )}
 
               <label className="dsp-check">
                 <input

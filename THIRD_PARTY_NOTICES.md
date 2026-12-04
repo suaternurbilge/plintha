@@ -35,5 +35,5 @@ Plintha is licensed under the [MIT License](LICENSE). It builds upon the followi
 ## DSP & Modeling References
 
 - **Parametric EQ:** Direct Form II Transposed biquad design following Robert Bristow-Johnson's *Cookbook Formulae for Audio EQ Biquad Filter Coefficients*.
-- **Neural Amp Modeler (NAM) / A2 WaveNet Architecture (Wave 2):** Reference architecture and `.nam` specification by Steven Atkinson ([NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore), MIT License).
-- **Neural Tape GRU Modeling (Wave 2):** GRU magnetic tape modeling architecture (`H=32` / `H=64`) inspired by Mikkonen et al., DAFx 2023 ([neural-tape-modeling](https://github.com/Alec-Wright/Automated-GuitarAmpModelling) / DAFx reference, MIT License), with Plintha-authored `.ntape` and `.nam` weights contributed under MIT License.
+- **Neural Amp Modeler (NAM) / A2 WaveNet Architecture:** Pure-Rust NAM A2 engine and `.nam` specification following Steven Atkinson's [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) (MIT License). Bundled 48 kHz tube models (`assets/models/tubes/*.nam`) are contributed under the MIT License.
+- **Neural Tape GRU Modeling:** Pure-Rust stereo-packed GRU magnetic tape engine and `.ntape` format inspired by Mikkonen et al., DAFx 2023 ([neural-tape-modeling](https://github.com/mikkoneno/neural-tape-modeling), MIT License). Bundled 48 kHz tape models (`assets/models/tapes/*.ntape`) are contributed under the MIT License.
