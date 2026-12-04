@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.jpg" alt="Plintha logo" width="220" />
+  <img src="assets/logo.png" alt="Plintha logo" width="240" />
 </p>
 
 <h1 align="center">Plintha</h1>

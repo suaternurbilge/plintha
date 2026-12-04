@@ -67,11 +67,7 @@ export function App() {
     <main className="shell">
       <header className="header">
         <div className="brand">
-          <img src="/logo.jpg" alt="Plintha" className="brand-logo" />
-          <div>
-            <h1>Plintha</h1>
-            <p className="subtitle">Open-source Audio Player</p>
-          </div>
+          <img src="/logo-wordmark.png" alt="Plintha" className="brand-wordmark" />
         </div>
         <span className={`badge ${error ? "badge-offline" : "badge-online"}`}>
           {error ? "Offline" : status?.state ?? "Connecting..."}

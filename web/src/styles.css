@@ -47,12 +47,10 @@ body {
   gap: 0.85rem;
 }
 
-.brand-logo {
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
-  object-fit: cover;
-  border: 1px solid var(--border);
+.brand-wordmark {
+  height: 44px;
+  width: auto;
+  display: block;
 }
 
 .header h1 {

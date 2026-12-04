@@ -8,7 +8,7 @@
       name="description"
       content="Plintha is an open-source, lightweight, audiophile-grade audio player written in Rust for Raspberry Pi, Orange Pi, and any Linux SBC."
     />
-    <link rel="icon" type="image/jpeg" href="/logo.jpg" />
+    <link rel="icon" type="image/png" href="/logo.png" />
     <style>
       :root {
         --bg: #171c20;
@@ -49,11 +49,9 @@
       }
 
       .logo {
-        width: 176px;
-        height: 176px;
-        border-radius: 28px;
-        border: 1px solid var(--border);
-        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        width: 220px;
+        height: auto;
+        filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.45));
       }
 
       .pill {
@@ -192,7 +190,7 @@
   <body>
     <main class="wrap">
       <section class="hero">
-        <img src="/logo.jpg" alt="Plintha logo" class="logo" />
+        <img src="/logo.png" alt="Plintha logo" class="logo" />
         <span class="pill">Open Source • MIT License • Built in Rust</span>
         <h1>Audio playback, stripped to the foundation.</h1>
         <p class="lead">
