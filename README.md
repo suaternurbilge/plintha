@@ -27,6 +27,11 @@
 - Bit-perfect ALSA / USB & I2S DAC output path
 - Modern, fast Web UI controllable from any device on the local network
 
+## Distribution Strategy
+
+- **Raspberry Pi (Zero 2 W, Pi 3, Pi 4, Pi 5):** Official ready-to-flash SD card image (`.img.xz`) with `plintha` preconfigured out of the box.
+- **Other Linux SBCs & x86 (Orange Pi, NanoPi, Banana Pi, Armbian, Debian):** Self-install via a single command (`curl -sSL https://plintha.stream/install.sh | sh`) or build the single self-contained Rust binary from source.
+
 ## Development
 
 ### Prerequisites
@@ -34,19 +39,19 @@
 - Rust (stable toolchain)
 - Node.js 20+ & `pnpm` (or `npm`)
 
-### Run Backend
+### Build Web UI & Run Single Binary
 
 ```bash
-cargo run -p plintha-server
+cd web && pnpm install && pnpm build && cd ..
+PLINTHA_MUSIC_DIR=~/Music cargo run -p plintha-server
 ```
 
-The server listens on `http://127.0.0.1:8080` by default (`PLINTHA_ADDR` to override).
+The server embeds `web/dist` directly into the binary and listens on `http://0.0.0.0:8080` by default (`PLINTHA_ADDR` and `PLINTHA_MUSIC_DIR` to override).
 
-### Run Web UI
+### Frontend Dev Mode
 
 ```bash
 cd web
-pnpm install
 pnpm dev
 ```
 
